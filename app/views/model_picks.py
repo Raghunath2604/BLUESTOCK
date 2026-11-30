@@ -1,0 +1,152 @@
+"""Screen 4: Model picks — ranked scores by horizon, always-visible trust panel, and basket."""
+
+from __future__ import annotations
+
+import datetime as dt
+
+import pandas as pd
+import streamlit as st
+
+from app import state
+from app.ui_theme import (
+    TOKENS,
+    chip_html,
+    esc,
+    format_pct,
+    probability_bar_html,
+    render_disclosure_footer,
+    render_page_header,
+)
+from bluestock import data
+
+
+def _risk_chip(vol: float | None) -> str:
+    if vol is None or pd.isna(vol):
+        return chip_html("Moderate", "muted")
+    if vol >= 0.20:
+        return chip_html("High", "loss")
+    if vol >= 0.145:
+        return chip_html("Elevated", "amber")
+    return chip_html("Moderate", "gain")
+
+
+def render(cfg, status: dict) -> None:
+    """Render Screen 4: Model picks."""
+    ss = st.session_state
+    ver = state.get_market_version(cfg.db_path)
+    asof_str = status.get("max_nav_date") or ""
+    date_label = f"Data as of {dt.date.fromisoformat(asof_str[:10]).strftime('%d %b %Y')}" if asof_str else ""
+    render_page_header("Model picks", "Funds ranked by chance of beating their category", right_text=date_label)
+
+    left_col, right_col = st.columns([1.8, 1.0], gap="medium")
+
+    with left_col, st.container(border=True):
+            top_l, top_r = st.columns([1.5, 1.2])
+            h_to_lbl = {12: "1 year", 24: "2 years", 36: "3 years", 60: "5 years"}
+            cur_h_lbl = h_to_lbl.get(int(ss.get("picks_horizon", 36)), "3 years")
+            with top_l:
+                h_lbl = st.segmented_control(
+                    "Horizon",
+                    ["1 year", "2 years", "3 years", "5 years"],
+                    default=cur_h_lbl,
+                    label_visibility="collapsed",
+                    key="mp_horizon_sel",
+                ) or cur_h_lbl
+            h_m = {"1 year": 12, "2 years": 24, "3 years": 36, "5 years": 60}[h_lbl]
+            ss["picks_horizon"] = h_m
+
+            preds = state.get_predictions_df(cfg.db_path, ver, h_m)
+            screener = state.get_screener_df(cfg.db_path, ver, h_m)
+            merged = preds.merge(
+                screener[["fund_id", "ret_3y_ann", "vol_12m"]],
+                on="fund_id",
+                how="left",
+            )
+            if ss.get("direct_first", True) and not merged.empty:
+                merged["plan_sort"] = (merged["plan"] != "Direct").astype(int)
+                merged = merged.sort_values(["rank", "plan_sort"]).drop(columns=["plan_sort"])
+
+            with top_r:
+                st.markdown(
+                    f"<div style='text-align:right;font-size:12px;color:{TOKENS['muted']};padding-top:6px;'>"
+                    f"Top {min(12, len(merged))} of {len(merged)} scored schemes</div>",
+                    unsafe_allow_html=True,
+                )
+
+            if merged.empty:
+                st.warning("No model predictions available for this horizon yet. See Model health.")
+                if st.button("Go to Model health", key="mp_no_preds"):
+                    state.go_to("Model health")
+            else:
+                top_rows = merged.head(12)
+                tbl = [
+                    ("<table class='bs-table'><thead><tr>"
+                    "<th></th><th>Fund</th><th>Category</th><th style='width:24%;'>Chance of beating peers</th>"
+                    "<th style='text-align:right;'>3-year return</th><th style='text-align:right;'>Risk</th>"
+                    "</tr></thead><tbody>")
+                ]
+                for _, r in top_rows.iterrows():
+                    tbl.append(
+                        f"<tr>"
+                        f"<td style='color:{TOKENS['muted']};'>{int(r['rank'])}</td>"
+                        f"<td style='font-weight:600;'>{esc(str(r['scheme_name'])[:36])}</td>"
+                        f"<td style='color:{TOKENS['muted']};'>{esc(r['category'] or '-')}</td>"
+                        f"<td>{probability_bar_html(r['prob_outperform'])}</td>"
+                        f"<td style='text-align:right;'>{format_pct(r['ret_3y_ann'], 1)}</td>"
+                        f"<td style='text-align:right;'>{_risk_chip(r['vol_12m'])}</td>"
+                        f"</tr>"
+                    )
+                tbl.append("</tbody></table>")
+                st.markdown("".join(tbl), unsafe_allow_html=True)
+
+    with right_col:
+        with st.container(border=True):
+            st.markdown("<div class='bs-panel-title'>How much to trust the ranking</div>", unsafe_allow_html=True)
+            champ, _ = state.get_champion_and_runs(h_m, data.model_store_stamp())
+            if not champ:
+                st.info("No champion run metadata found yet.")
+            else:
+                m = champ["metrics"]
+                bal_acc = m.get("balanced_acc", 0.0)
+                base_acc = m.get("baseline_acc", 0.5)
+                auc_val = m.get("auc", 0.5)
+                top_dec = m.get("precision_top_decile", 0.5)
+                trust_html = f"""
+                <table class='bs-table' style='margin-top:6px;'>
+                  <tr><td style='color:{TOKENS['muted']};'>Cross-validated accuracy</td><td style='text-align:right;font-weight:600;'>{bal_acc * 100:.1f}%</td></tr>
+                  <tr><td style='color:{TOKENS['muted']};'>Always guessing common outcome</td><td style='text-align:right;font-weight:600;'>{base_acc * 100:.1f}%</td></tr>
+                  <tr><td style='color:{TOKENS['muted']};'>Top-decile precision / AUC</td><td style='text-align:right;font-weight:600;'>{top_dec * 100:.1f}% · {auc_val:.2f}</td></tr>
+                  <tr><td style='color:{TOKENS['muted']};'>Test method</td><td style='text-align:right;font-weight:600;'>Rolling, forward in time</td></tr>
+                  <tr><td style='color:{TOKENS['muted']};'>Gap kept between training and test</td><td style='text-align:right;font-weight:600;'>{h_m} months</td></tr>
+                </table>
+                <div style='font-size:12px;color:{TOKENS['muted']};margin-top:10px;'>
+                  Every score is checked on years the model never saw with a {h_m}-month embargo. Past results do not guarantee future returns.
+                </div>
+                """
+                st.markdown(trust_html, unsafe_allow_html=True)
+
+        with st.container(border=True):
+            st.markdown("<div class='bs-panel-title'>Add to a portfolio</div>", unsafe_allow_html=True)
+            st.markdown("<div class='bs-panel-sub'>Select up to 8 funds, then continue to set limits and build the mix.</div>", unsafe_allow_html=True)
+            if not merged.empty:
+                opts = {f"{int(r['rank'])}. {r['scheme_name']}": int(r["fund_id"]) for _, r in merged.head(30).iterrows()}
+                id_to_lbl = {v: k for k, v in opts.items()}
+                cur_ids = [fid for fid in ss.get("portfolio_fund_ids", []) if fid in id_to_lbl]
+                picked = st.multiselect(
+                    "Selected funds",
+                    list(opts.keys()),
+                    default=[id_to_lbl[fid] for fid in cur_ids],
+                    max_selections=8,
+                    label_visibility="collapsed",
+                    key="mp_basket_ms",
+                )
+                ss["portfolio_fund_ids"] = [opts[k] for k in picked]
+                chips = " ".join(chip_html(k.split(". ", 1)[1][:24], "tint") for k in picked)
+                if chips:
+                    st.markdown(f"<div style='margin:6px 0 10px 0;line-height:2.0;'>{chips}</div>", unsafe_allow_html=True)
+                if st.button(f"Continue with {len(picked)} funds", type="primary", key="mp_continue", disabled=len(picked) < 2, width="stretch"):
+                    state.go_to("Portfolio builder")
+                if len(picked) < 2:
+                    st.caption("Choose at least two funds to build a mix.")
+
+    render_disclosure_footer(status.get("is_synthetic_funds", False), status.get("has_synthetic_sips", True))

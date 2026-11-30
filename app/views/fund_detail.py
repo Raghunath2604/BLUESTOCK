@@ -1,0 +1,170 @@
+"""Screen 3: Fund detail — NAV vs benchmark, headline metrics, model drivers, and recent SIPs."""
+
+from __future__ import annotations
+
+import datetime as dt
+
+import pandas as pd
+import streamlit as st
+
+from app import state
+from app.ui_theme import (
+    TOKENS,
+    chip_html,
+    esc,
+    format_currency,
+    format_pct,
+    plot_rebased_comparison,
+    render_disclosure_footer,
+    render_page_header,
+)
+
+
+def render(cfg, status: dict) -> None:
+    """Render Screen 3: Fund detail."""
+    ss = st.session_state
+    ver = state.get_market_version(cfg.db_path)
+    sip_ver = state.get_sip_version(cfg.db_path)
+    screener = state.get_screener_df(cfg.db_path, ver, 36)
+    if screener.empty:
+        st.warning("No funds available yet.")
+        render_disclosure_footer(status.get("is_synthetic_funds", False), status.get("has_synthetic_sips", True))
+        return
+
+    fid = ss.get("selected_fund_id") or int(screener.iloc[0]["fund_id"])
+    match = screener[screener["fund_id"] == int(fid)]
+    row = match.iloc[0] if not match.empty else screener.iloc[0]
+    fid = int(row["fund_id"])
+
+    launch_yr = str(row.get("launch_date") or "")[:4] or "Unknown"
+    bm_name = str(row.get("benchmark") or "NIFTY 500")
+    sub = f"{row['category'] or 'Uncategorised'}, {row['plan'] or 'Growth'} plan, launched {launch_yr}. Benchmark: {bm_name}"
+
+    h_l, h_b1, h_b2 = st.columns([3.8, 1.0, 1.1])
+    with h_l:
+        render_page_header(str(row["scheme_name"]), sub)
+    with h_b1:
+        if st.button("Back to explorer", key="fd_back", width="stretch"):
+            state.go_to("Fund explorer")
+    with h_b2:
+        if st.button("Add to portfolio", type="primary", key="fd_add", width="stretch"):
+            cur = list(ss.get("portfolio_fund_ids", []))
+            if fid not in cur:
+                if len(cur) >= 8:
+                    st.warning("Portfolio holds at most 8 funds. Remove one in Portfolio builder first.")
+                else:
+                    cur.append(fid)
+                    ss["portfolio_fund_ids"] = cur
+            state.go_to("Portfolio builder")
+
+    nav = state.get_nav_matrix(cfg.db_path, ver)
+    bm = state.get_benchmark_matrix(cfg.db_path, ver)
+    sips = state.get_sip_records(cfg.db_path, sip_ver, fund_id=fid)
+
+    left_col, right_col = st.columns([1.65, 1.0], gap="medium")
+
+    with left_col:
+        with st.container(border=True):
+            period = st.segmented_control(
+                "Period",
+                ["1 month", "6 months", "1 year", "3 years", "5 years", "Since launch"],
+                default="3 years",
+                label_visibility="collapsed",
+                key="fd_period",
+            ) or "3 years"
+            days_map = {"1 month": 21, "6 months": 126, "1 year": 252, "3 years": 756, "5 years": 1260, "Since launch": 100000}
+            f_ser = nav[fid].dropna().tail(days_map[period]) if fid in nav.columns else pd.Series(dtype=float)
+            b_ser = bm[bm_name].dropna() if not bm.empty and bm_name in bm.columns else None
+            st.plotly_chart(plot_rebased_comparison(f_ser, b_ser, str(row["scheme_name"]), bm_name, height=240), width="stretch", config={"displayModeBar": False})
+
+            # 4 headline metrics (true calendar 3-year benchmark CAGR)
+            bm_ret_3y = None
+            if b_ser is not None and len(b_ser) >= 2:
+                target_3y = b_ser.index[-1] - pd.DateOffset(years=3)
+                if b_ser.index[0] <= target_3y:
+                    idx_pos = min(int(b_ser.index.searchsorted(target_3y)), len(b_ser) - 1)
+                    base_val = float(b_ser.iloc[idx_pos])
+                    if base_val > 0:
+                        bm_ret_3y = float((float(b_ser.iloc[-1]) / base_val) ** (1 / 3) - 1)
+            k1, k2, k3, k4 = st.columns(4)
+            r3 = row.get("ret_3y_ann")
+            r3_col = TOKENS["gain"] if pd.notna(r3) and r3 >= 0 else TOKENS["loss"]
+            with k1:
+                st.markdown(f"<div class='bs-kpi-label'>3-year return</div><div class='bs-kpi-value' style='font-size:24px;color:{r3_col};'>{format_pct(r3, 1)}</div>", unsafe_allow_html=True)
+            with k2:
+                st.markdown(f"<div class='bs-kpi-label'>Benchmark</div><div class='bs-kpi-value' style='font-size:24px;color:{TOKENS['ink']};'>{format_pct(bm_ret_3y, 1)}</div>", unsafe_allow_html=True)
+            with k3:
+                st.markdown(f"<div class='bs-kpi-label'>Worst fall</div><div class='bs-kpi-value' style='font-size:24px;color:{TOKENS['loss']};'>{format_pct(row.get('worst_fall_5y'), 1, signed=True)}</div>", unsafe_allow_html=True)
+            with k4:
+                sh = f"{row['sharpe_12m']:.2f}" if pd.notna(row.get("sharpe_12m")) else "-"
+                st.markdown(f"<div class='bs-kpi-label'>Sharpe ratio</div><div class='bs-kpi-value' style='font-size:24px;'>{sh}</div>", unsafe_allow_html=True)
+
+        with st.container(border=True):
+            st.markdown("<div class='bs-panel-title'>Recent SIP instalments in this fund</div>", unsafe_allow_html=True)
+            if sips.empty:
+                st.markdown(f"<div style='font-size:12.5px;color:{TOKENS['muted']};padding:8px 0;'>No SIP instalments recorded for this scheme.</div>", unsafe_allow_html=True)
+            else:
+                if bool(sips["is_synthetic"].any()):
+                    st.markdown("<div class='bs-panel-sub'>Sample SIP purchases aligned to historical NAVs (illustrative).</div>", unsafe_allow_html=True)
+                tbl = ["<table class='bs-table'><thead><tr><th>Date</th><th style='text-align:right;'>Amount</th><th style='text-align:right;'>NAV</th><th style='text-align:right;'>Units</th></tr></thead><tbody>"]
+                for _, sr in sips.head(5).iterrows():
+                    dt_lbl = dt.date.fromisoformat(str(sr["sip_date"])[:10]).strftime("%d %b %Y")
+                    tbl.append(
+                        f"<tr><td>{dt_lbl}</td>"
+                        f"<td style='text-align:right;'>{format_currency(sr['amount'], short=False)}</td>"
+                        f"<td style='text-align:right;'>₹{sr['nav_at_buy']:.2f}</td>"
+                        f"<td style='text-align:right;'>{sr['units']:.3f}</td></tr>"
+                    )
+                tbl.append("</tbody></table>")
+                st.markdown("".join(tbl), unsafe_allow_html=True)
+
+    with right_col:
+        with st.container(border=True):
+            st.markdown("<div class='bs-kpi-label'>Chance of beating its category over 3 years</div>", unsafe_allow_html=True)
+            if bool(row.get("short_history", False)) or pd.isna(row.get("prob_outperform")):
+                st.markdown(f"<div style='margin:8px 0;'>{chip_html('Under 3 years of history · Not scored', 'amber')}</div>", unsafe_allow_html=True)
+                st.markdown(
+                    f"<div style='font-size:12.5px;color:{TOKENS['muted']};'>This scheme needs at least 36 months of history before features and predictions are defined.</div>",
+                    unsafe_allow_html=True,
+                )
+            else:
+                prob = float(row["prob_outperform"]) * 100.0
+                st.markdown(f"<div class='bs-kpi-hero'>{prob:.0f}%</div>", unsafe_allow_html=True)
+                st.markdown(
+                    f"<div style='font-size:12.5px;color:{TOKENS['muted']};margin-top:6px;'>"
+                    f"Model estimate based on trailing returns, volatility, drawdown, costs, and consistency. "
+                    f"Walk-forward out-of-sample tests show modest edge over category medians; not a guarantee.</div>",
+                    unsafe_allow_html=True,
+                )
+
+        with st.container(border=True):
+            st.markdown("<div class='bs-panel-title'>What moves this score</div>", unsafe_allow_html=True)
+            drivers = state.compute_fund_drivers_for_row(fid, 36, cfg.db_path, ver)
+            if not drivers:
+                st.markdown(f"<div style='font-size:12.5px;color:{TOKENS['muted']};'>Score breakdown unavailable (scheme not scored or model missing).</div>", unsafe_allow_html=True)
+            else:
+                top_drv = drivers[:6]
+                max_abs = max([abs(float(d["impact_pts"])) for d in top_drv] + [1.0])
+                drv_html = ["<table class='bs-table'>"]
+                for d in top_drv:
+                    pts = float(d["impact_pts"])
+                    w_pct = min(48.0, abs(pts) / max_abs * 48.0)
+                    bar_col = TOKENS["cobalt"] if pts >= 0 else TOKENS["amber"]
+                    left_pos = 50.0 if pts >= 0 else 50.0 - w_pct
+                    sign_str = f"+{pts:.1f}" if pts >= 0 else f"{pts:.1f}"
+                    drv_html.append(
+                        f"<tr><td style='width:46%;'>{esc(d['label'])}</td>"
+                        f"<td style='width:38%;'><div style='position:relative;height:10px;background:#EEF1F7;border-radius:2px;'>"
+                        f"<div style='position:absolute;left:{left_pos:.1f}%;width:{w_pct:.1f}%;height:100%;background:{bar_col};'></div>"
+                        f"</div></td>"
+                        f"<td style='text-align:right;font-weight:600;'>{sign_str}</td></tr>"
+                    )
+                drv_html.append("</table>")
+                st.markdown("".join(drv_html), unsafe_allow_html=True)
+                st.markdown(
+                    f"<div style='font-size:11.5px;color:{TOKENS['muted']};margin-top:8px;'>"
+                    "Bars show how much each factor shifted the score up or down (in percentage points) compared with the training median fund.</div>",
+                    unsafe_allow_html=True,
+                )
+
+    render_disclosure_footer(status.get("is_synthetic_funds", False), status.get("has_synthetic_sips", True))

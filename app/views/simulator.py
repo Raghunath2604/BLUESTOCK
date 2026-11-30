@@ -1,0 +1,181 @@
+"""Screen 7: Simulator — 10,000-path Monte Carlo fan chart, terminal histogram, VaR/CVaR, and goal odds."""
+
+from __future__ import annotations
+
+import datetime as dt
+
+import numpy as np
+import plotly.graph_objects as go
+import streamlit as st
+
+from app import state
+from app.ui_theme import (
+    TOKENS,
+    format_currency,
+    format_pct,
+    plot_fan_chart,
+    render_disclosure_footer,
+    render_page_header,
+)
+
+
+def render(cfg, status: dict) -> None:
+    """Render Screen 7: Simulator."""
+    ss = st.session_state
+    ver = state.get_market_version(cfg.db_path)
+    cur_style = ss.get("currency_style", "lakh_crore")
+    asof_str = status.get("max_nav_date") or ""
+    date_label = f"Data as of {dt.date.fromisoformat(asof_str[:10]).strftime('%d %b %Y')}" if asof_str else ""
+
+    h_l, h_r = st.columns([4, 1.3])
+    with h_l:
+        render_page_header("Simulator", "What the next five years could look like, from many possible markets", right_text=date_label)
+    with h_r:
+        change_open = st.toggle("Change assumptions", value=False, key="sim_toggle_assump")
+
+    fids = list(ss.get("portfolio_fund_ids", []))
+    if len(fids) < 2:
+        st.info("Build or select a portfolio first so the simulator has fund weights and return history.")
+        if st.button("Go to Portfolio builder", type="primary"):
+            state.go_to("Portfolio builder")
+        render_disclosure_footer(status.get("is_synthetic_funds", False), status.get("has_synthetic_sips", True))
+        return
+
+    try:
+        opt = state.get_or_run_optimisation(cfg, cfg.db_path, ver, fids)
+    except ValueError as exc:
+        st.error(str(exc))
+        if st.button("Adjust funds in Portfolio builder", key="sim_bad_funds"):
+            state.go_to("Portfolio builder")
+        render_disclosure_footer(status.get("is_synthetic_funds", False), status.get("has_synthetic_sips", True))
+        return
+
+    if change_open:
+        with st.container(border=True):
+            c1, c2, c3, c4, c5, c6 = st.columns([1.2, 1.2, 1.2, 0.9, 1.3, 0.9])
+            with c1:
+                v0_def = max(0, min(100_000_000, round(float(ss["sim_v0"]))))
+                ss["sim_v0"] = float(st.number_input("Starting value (₹)", 0, 100_000_000, v0_def, step=25000, key="sim_in_v0"))
+            with c2:
+                sip_def = max(500, min(5_000_000, round(float(ss["sim_sip"]))))
+                ss["sim_sip"] = float(st.number_input("Monthly SIP (₹)", 500, 5_000_000, sip_def, step=1000, key="sim_in_sip"))
+            with c3:
+                goal_def = max(50_000, min(1_000_000_000, round(float(ss["sim_goal"]))))
+                ss["sim_goal"] = float(st.number_input("Goal amount (₹)", 50_000, 1_000_000_000, goal_def, step=100_000, key="sim_in_goal"))
+            with c4:
+                yr_opts = [3, 5, 10, 15]
+                cur_y = int(ss["sim_months"]) // 12
+                yrs = st.selectbox("Years", yr_opts, index=yr_opts.index(cur_y) if cur_y in yr_opts else 1, key="sim_in_yrs")
+                ss["sim_months"] = yrs * 12
+            with c5:
+                m_lbl = st.selectbox("Return model", ["Bootstrap (past months)", "Parametric (normal)"], index=0 if ss["sim_method"] == "bootstrap" else 1, key="sim_in_method")
+                ss["sim_method"] = "bootstrap" if m_lbl.startswith("Bootstrap") else "parametric"
+            with c6:
+                st.write("")
+                if st.button("New draw", key="sim_new_seed", width="stretch"):
+                    ss["sim_seed"] = int(ss["sim_seed"]) + 1
+
+    v0 = float(ss["sim_v0"])
+    sip_amt = float(ss["sim_sip"])
+    goal = float(ss["sim_goal"])
+    months = int(ss["sim_months"])
+    n_paths = int(ss["sim_n_paths"])
+    yrs = months // 12
+
+    r_mat = opt["monthly_returns"]
+    w_tup = tuple(float(x) for x in opt["weights"])
+    sim_sum, used_method, warn_msg = state.get_cached_simulation(
+        r_mat.tobytes(), r_mat.shape, w_tup, v0, sip_amt, goal, months, n_paths, int(ss["sim_seed"]), ss["sim_method"],
+    )
+    ss["last_simulation"] = {"summary": sim_sum, "used_method": used_method, "months": months}
+
+    if warn_msg:
+        st.warning(warn_msg)
+
+    left_col, right_col = st.columns([1.65, 1.0], gap="medium")
+
+    with left_col:
+        with st.container(border=True):
+            th_l, th_r = st.columns([1.2, 1.6])
+            with th_l:
+                st.markdown("<div class='bs-panel-title'>Portfolio value, month by month</div>", unsafe_allow_html=True)
+            with th_r:
+                st.markdown(f"<div style='text-align:right;font-size:12px;color:{TOKENS['muted']};'>Dark band: middle half of outcomes. Light band: 9 in 10 outcomes.</div>", unsafe_allow_html=True)
+            st.plotly_chart(plot_fan_chart(sim_sum, currency_style=cur_style, height=280), width="stretch", config={"displayModeBar": False})
+
+        with st.container(border=True):
+            hl, hr = st.columns([2, 1])
+            with hl:
+                st.markdown("<div class='bs-panel-title'>Where you could end up</div>", unsafe_allow_html=True)
+            with hr:
+                st.markdown(f"<div style='text-align:right;font-size:12px;color:{TOKENS['muted']};'>After {yrs} years</div>", unsafe_allow_html=True)
+
+            term = sim_sum["terminal_values"]
+            p5_v, p50_v, p95_v = float(sim_sum["p5"][-1]), float(sim_sum["p50"][-1]), float(sim_sum["p95"][-1])
+            clipped = term[(term >= np.quantile(term, 0.01)) & (term <= np.quantile(term, 0.99))]
+            fig_h = go.Figure(
+                data=[
+                    go.Histogram(
+                        x=clipped,
+                        nbinsx=28,
+                        marker_color=TOKENS["cobalt_3"],
+                        marker_line_color="#FFFFFF",
+                        marker_line_width=1,
+                    )
+                ]
+            )
+            for xv, lbl in [(p5_v, f"5th {format_currency(p5_v, cur_style).replace('₹', '')}"),
+                            (p50_v, f"Median {format_currency(p50_v, cur_style).replace('₹', '')}"),
+                            (p95_v, f"95th {format_currency(p95_v, cur_style).replace('₹', '')}")]:
+                fig_h.add_vline(x=xv, line_dash="dot", line_color=TOKENS["ink"], line_width=1.4)
+                fig_h.add_annotation(x=xv, y=1.02, yref="paper", text=lbl, showarrow=False, font={"size": 11, "color": TOKENS["ink"]}, xanchor="left", xshift=4)
+            fig_h.update_layout(
+                height=210,
+                margin={"l": 24, "r": 24, "t": 28, "b": 30},
+                paper_bgcolor="#FFFFFF",
+                plot_bgcolor="#FFFFFF",
+                showlegend=False,
+                yaxis={"visible": False},
+                xaxis={"showgrid": False, "linecolor": TOKENS["rule"]},
+            )
+            st.plotly_chart(fig_h, width="stretch", config={"displayModeBar": False})
+
+    with right_col:
+        with st.container(border=True):
+            st.markdown(f"<div class='bs-kpi-label'>Chance of reaching {format_currency(goal, cur_style)}</div>", unsafe_allow_html=True)
+            st.markdown(f"<div class='bs-kpi-hero'>{sim_sum['prob_goal'] * 100:.0f}%</div>", unsafe_allow_html=True)
+            st.markdown(
+                f"<div style='font-size:12px;color:{TOKENS['muted']};margin-top:4px;'>"
+                f"Out of {n_paths:,} simulated paths, this many finished above your goal.</div>",
+                unsafe_allow_html=True,
+            )
+
+        with st.container(border=True):
+            st.markdown(f"<div class='bs-panel-title'>Outcomes after {yrs} years</div>", unsafe_allow_html=True)
+            out_html = f"""
+            <table class='bs-table' style='margin-top:4px;'>
+              <tr><td style='color:{TOKENS['muted']};'>Good market (95th)</td><td style='text-align:right;font-weight:600;'>{format_currency(float(sim_sum['p95'][-1]), cur_style)}</td></tr>
+              <tr><td style='color:{TOKENS['muted']};'>Above average (75th)</td><td style='text-align:right;font-weight:600;'>{format_currency(float(sim_sum['p75'][-1]), cur_style)}</td></tr>
+              <tr><td style='color:{TOKENS['muted']};'>Typical (median)</td><td style='text-align:right;font-weight:600;'>{format_currency(float(sim_sum['p50'][-1]), cur_style)}</td></tr>
+              <tr><td style='color:{TOKENS['muted']};'>Below average (25th)</td><td style='text-align:right;font-weight:600;'>{format_currency(float(sim_sum['p25'][-1]), cur_style)}</td></tr>
+              <tr><td style='color:{TOKENS['muted']};'>Poor market (5th)</td><td style='text-align:right;font-weight:600;'>{format_currency(float(sim_sum['p5'][-1]), cur_style)}</td></tr>
+              <tr><td style='color:{TOKENS['muted']};'>95% VaR / CVaR (loss vs invested)</td><td style='text-align:right;font-weight:600;'>{format_currency(sim_sum['var95'], cur_style)} · {format_currency(sim_sum['cvar95'], cur_style)}</td></tr>
+              <tr><td style='color:{TOKENS['muted']};'>Median max drawdown</td><td style='text-align:right;font-weight:600;color:{TOKENS['loss']};'>{format_pct(sim_sum['max_dd_median'], 1)}</td></tr>
+            </table>
+            """
+            st.markdown(out_html, unsafe_allow_html=True)
+
+        with st.container(border=True):
+            st.markdown("<div class='bs-panel-title'>Assumptions</div>", unsafe_allow_html=True)
+            model_txt = "Past monthly returns, resampled" if used_method == "bootstrap" else "Parametric multivariate normal"
+            st.markdown(
+                f"<table class='bs-table' style='margin-top:4px;'>"
+                f"<tr><td style='color:{TOKENS['muted']};'>Starting value</td><td style='text-align:right;font-weight:600;'>{format_currency(v0, cur_style)}</td></tr>"
+                f"<tr><td style='color:{TOKENS['muted']};'>Monthly SIP</td><td style='text-align:right;font-weight:600;'>{format_currency(sip_amt, short=False)}</td></tr>"
+                f"<tr><td style='color:{TOKENS['muted']};'>Paths simulated</td><td style='text-align:right;font-weight:600;'>{n_paths:,}</td></tr>"
+                f"<tr><td style='color:{TOKENS['muted']};'>Return model</td><td style='text-align:right;font-weight:600;'>{model_txt}</td></tr>"
+                f"</table>",
+                unsafe_allow_html=True,
+            )
+
+    render_disclosure_footer(status.get("is_synthetic_funds", False), status.get("has_synthetic_sips", True))
