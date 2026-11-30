@@ -1,0 +1,26 @@
+# Python / virtualenvs / caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Runtime databases, fetched datasets, trained models, MLflow & logs
+data/
+models/
+logs/
+mlruns/
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.joblib
+
+# Environment & OS files
+.env
+.env.*
+.DS_Store
+Thumbs.db

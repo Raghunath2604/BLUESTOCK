@@ -1,0 +1,18 @@
+db_path: data/bluestock.db
+risk_free_rate: 0.065
+horizons_months: [12, 24, 36, 60]
+min_history_months: 36
+walk_forward: {n_folds: 5, test_months: 12}
+rf: {n_estimators: 400, max_depth: 12, min_samples_leaf: 5, max_features: sqrt}
+rf_search:
+  n_iter: 4
+  n_estimators: [200, 600]
+  max_depth: [6, 20]
+  min_samples_leaf: [2, 20]
+  max_features: [sqrt, log2, 0.3]
+mlflow:
+  tracking_uri: sqlite:///data/mlflow.db
+  experiment_name: bluestock
+  registered_model_name: bluestock_rf
+optimiser: {w_min: 0.05, w_max: 0.45, shrink_mu: 0.5}
+simulation: {n_paths: 10000, months: 60, seed: 42}
