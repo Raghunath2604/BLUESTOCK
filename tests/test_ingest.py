@@ -1,0 +1,156 @@
+import pandas as pd
+
+from bluestock import db, ingest
+
+
+def _seed_master(con, code="1001", name="Test Fund", category="Flexi cap"):
+    fm = pd.DataFrame(
+        [
+            {
+                "scheme_code": code,
+                "scheme_name": name,
+                "amc": "Test AMC",
+                "category": category,
+                "plan": "Direct",
+                "launch_date": "2015-01-01",
+                "expense_ratio": 0.75,
+                "aum_cr": 1500.0,
+                "benchmark": "NIFTY 500",
+            }
+        ]
+    )
+    ingest.load_fund_master(con, fm, data_source="test")
+
+
+def test_read_amfi_supports_6_and_8_columns(tmp_path):
+    p6 = tmp_path / "amfi6.txt"
+    p6.write_text(
+        "Scheme Code;ISIN1;ISIN2;Scheme Name;Net Asset Value;Date\n"
+        "1001;INF1;-;Alpha Flexi Cap Fund - Direct - Growth;55.12;25-Nov-2026\n",
+        encoding="utf-8",
+    )
+    df6 = ingest.read_amfi(p6)
+    assert len(df6) == 1 and df6.loc[0, "scheme_code"] == "1001"
+
+    p8 = tmp_path / "amfi8.txt"
+    p8.write_text(
+        "Scheme Code;ISIN1;ISIN2;Scheme Name;Plan;Option;Net Asset Value;Date\n"
+        "Open Ended Schemes(Equity Scheme - Flexi Cap Fund)\n"
+        "Alpha Mutual Fund\n"
+        "1002;INF2;-;Alpha Flexi Cap Fund;Direct Plan;Growth Option;62.50;26-Nov-2026\n",
+        encoding="utf-8",
+    )
+    df8 = ingest.read_amfi(p8)
+    assert len(df8) == 1
+    assert df8.loc[0, "category"] == "Equity Scheme - Flexi Cap Fund"
+    assert df8.loc[0, "amc"] == "Alpha Mutual Fund"
+    assert df8.loc[0, "plan"] == "Direct Plan"
+
+
+def test_quality_rules_q1_to_q9_nav_and_master():
+    con = db.connect(":memory:")
+    db.init_db(con)
+    _seed_master(con, "1001", "Fund A", "Flexi cap")
+    _seed_master(con, "1002", "Fund NoCat", None)
+
+    # Record a corporate action for Q4 on 2026-01-05
+    ca = pd.DataFrame([{"scheme_code": "1001", "action_date": "2026-01-05", "action_type": "split", "ratio": 2.0}])
+    ca_res = ingest.load_corporate_actions(con, ca, today="2026-12-01")
+    assert ca_res["added"] == 1
+
+    # Invalid future corporate action triggers Q9 flag
+    bad_ca = pd.DataFrame([{"scheme_code": "1001", "action_date": "2099-01-01", "action_type": "split", "ratio": 2.0}])
+    assert ingest.load_corporate_actions(con, bad_ca, today="2026-12-01")["flagged"] == 1
+
+    df = pd.DataFrame(
+        [
+            # Out of order dates -> Q6; >7d gap between 2026-01-05 and 2026-01-20 -> Q6
+            {"scheme_code": "1001", "scheme_name": "Fund A", "nav": 100.0, "nav_date": pd.Timestamp("2026-01-04")},
+            {"scheme_code": "1001", "scheme_name": "Fund A", "nav": 130.0, "nav_date": pd.Timestamp("2026-01-05")},  # +30% with CA (Q4 info)
+            {"scheme_code": "1001", "scheme_name": "Fund A", "nav": 130.0, "nav_date": pd.Timestamp("2026-01-05")},  # Q3 duplicate
+            {"scheme_code": "1001", "scheme_name": "Fund A", "nav": 200.0, "nav_date": pd.Timestamp("2026-01-20")},  # +53% no CA (Q4) + >7d gap (Q6)
+            {"scheme_code": "1001", "scheme_name": "Fund A", "nav": -5.0, "nav_date": pd.Timestamp("2026-01-21")},   # Q1
+            {"scheme_code": "1001", "scheme_name": "Fund A", "nav": 201.0, "nav_date": pd.Timestamp("2099-01-01")},  # Q2
+            {"scheme_code": "9999", "scheme_name": "Unknown", "nav": 10.0, "nav_date": pd.Timestamp("2026-01-04")},  # Q8 unknown master
+            {"scheme_code": "1002", "scheme_name": "Fund NoCat", "nav": 20.0, "nav_date": pd.Timestamp("2026-01-04")},  # Q5 missing category hold-out
+        ]
+    )
+    r1 = ingest.load_nav(con, df, source="test_nav", today="2026-12-01", require_master=True)
+    assert r1["rejected"] == 4  # Q3, Q1, Q2, Q8
+    rej_rules = {row[0] for row in con.execute("SELECT rule FROM rejects").fetchall()}
+    assert rej_rules == {"Q1", "Q2", "Q3", "Q8"}
+
+    flag_rules = {row[0] for row in con.execute("SELECT rule FROM quality_flags").fetchall()}
+    assert {"Q4", "Q5", "Q6", "Q9"}.issubset(flag_rules)
+    assert con.execute("SELECT hold_out FROM funds WHERE scheme_code='1002'").fetchone()[0] == 1
+
+    # Q7: second load with >5% row count change triggers Q7 warning and continues
+    small_df = pd.DataFrame([{"scheme_code": "1001", "scheme_name": "Fund A", "nav": 202.0, "nav_date": pd.Timestamp("2026-01-22")}])
+    r2 = ingest.load_nav(con, small_df, source="test_nav", today="2026-12-01", require_master=True)
+    assert r2["added"] == 1
+    assert con.execute("SELECT COUNT(*) FROM quality_flags WHERE rule='Q7'").fetchone()[0] == 1
+
+
+def test_sip_ingestion_and_q10_q11_rules():
+    con = db.connect(":memory:")
+    db.init_db(con)
+    _seed_master(con, "1001", "Fund A", "Flexi cap")
+
+    sip_df = pd.DataFrame(
+        [
+            {"scheme_code": "1001", "sip_date": "2026-01-05", "amount": 10000.0, "nav_at_buy": 100.0, "units": 100.0},     # valid
+            {"scheme_code": "1001", "sip_date": "2026-02-05", "amount": 10000.0, "nav_at_buy": 100.0, "units": 105.0},     # Q11 5% mismatch (>0.5%)
+            {"scheme_code": "1001", "sip_date": "2026-03-05", "amount": -500.0, "nav_at_buy": 100.0, "units": 5.0},        # Q10 negative amount
+            {"scheme_code": "9999", "sip_date": "2026-03-05", "amount": 5000.0, "nav_at_buy": 100.0, "units": 50.0},       # Q8 unknown fund
+        ]
+    )
+    res = ingest.load_sip(con, sip_df, source="sip_test", today="2026-12-01")
+    assert res["added"] == 2 and res["rejected"] == 2 and res["flagged"] == 1
+    assert con.execute("SELECT flagged FROM sip_records WHERE sip_date='2026-02-05'").fetchone()[0] == 1
+    assert con.execute("SELECT COUNT(*) FROM rejects WHERE rule IN ('Q10', 'Q8')").fetchone()[0] == 2
+    assert con.execute("SELECT COUNT(*) FROM quality_flags WHERE rule='Q11'").fetchone()[0] == 1
+
+
+def test_unordered_dates_and_nightly_rollback(tmp_path):
+    from scripts.nightly_job import run_nightly
+
+    con = db.connect(":memory:")
+    db.init_db(con)
+    _seed_master(con, "1001", "Fund A", "Flexi cap")
+    unordered = pd.DataFrame(
+        [
+            {"scheme_code": "1001", "scheme_name": "Fund A", "nav": 102.0, "nav_date": pd.Timestamp("2026-01-05")},
+            {"scheme_code": "1001", "scheme_name": "Fund A", "nav": 100.0, "nav_date": pd.Timestamp("2026-01-04")},
+        ]
+    )
+    res = ingest.load_nav(con, unordered, source="order_test", today="2026-12-01", require_master=True)
+    assert res["added"] == 2
+    assert con.execute("SELECT COUNT(*) FROM quality_flags WHERE rule='Q6'").fetchone()[0] == 1
+
+    db_file = tmp_path / "nightly.db"
+    c2 = db.connect(db_file)
+    db.init_db(c2)
+    _seed_master(c2, "1001", "Fund A", "Flexi cap")
+    amfi_file = tmp_path / "daily.txt"
+    amfi_file.write_text(
+        "Scheme Code;ISIN1;ISIN2;Scheme Name;Plan;Option;Net Asset Value;Date\n"
+        "1001;INF1;-;Fund A;Direct Plan;Growth;105.5;25-Nov-2026\n",
+        encoding="utf-8",
+    )
+    out = run_nightly(db_path=str(db_file), nav_file=str(amfi_file))
+    assert out["status"] == "ok" and out["ingest"]["added"] == 1
+
+    # In-memory SIP CSV byte ingestion shares schema normalization & Q11 reconciliation
+    c3 = db.connect(db_file)
+    try:
+        csv_bytes = (
+            b"scheme_code,date,amount,nav,units\n"
+            b"1001,2026-11-25,10000,105.5,94.7867\n"
+            b"1001,2026-11-26,10000,100.0,110.0000\n"
+        )
+        sip_df = ingest.read_sip_bytes(csv_bytes)
+        sip_res = ingest.load_sip(c3, sip_df, source="upload_test", today="2026-12-01")
+        assert sip_res["added"] == 2 and sip_res["flagged"] == 1
+    finally:
+        c3.close()
+

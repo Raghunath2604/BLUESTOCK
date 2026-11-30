@@ -1,0 +1,149 @@
+"""End-to-end headless Streamlit multi-page tests (T-12, T-13) and PDF report test (T-14)."""
+
+import base64
+import re
+import zlib
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from streamlit.testing.v1 import AppTest
+
+from bluestock import report
+
+APP_PATH = Path(__file__).resolve().parent.parent / "app" / "streamlit_app.py"
+
+ALL_PAGES = [
+    "Overview",
+    "Fund explorer",
+    "Fund detail",
+    "Model picks",
+    "Portfolio builder",
+    "Optimiser",
+    "Simulator",
+    "SIP planner",
+    "Model health",
+    "Data pipeline",
+    "Reports",
+    "Settings",
+]
+
+
+def _extract_pdf_text(pdf_bytes: bytes) -> str:
+    """Decompress ReportLab PDF streams (Flate and ASCII85+Flate) and extract text literals."""
+    chunks = [pdf_bytes.decode("latin1", errors="ignore")]
+    for match in re.finditer(rb"stream\r?\n(.*?)endstream", pdf_bytes, re.DOTALL):
+        raw = match.group(1).strip()
+        decoded = None
+        if raw.endswith(b"~>"):
+            try:
+                decoded = zlib.decompress(base64.a85decode(b"<~" + raw, adobe=True))
+            except (ValueError, zlib.error):
+                decoded = None
+        else:
+            try:
+                decoded = zlib.decompress(raw)
+            except zlib.error:
+                decoded = None
+        if decoded is not None:
+            chunks.append(decoded.decode("latin1", errors="ignore"))
+    joined = "\n".join(chunks)
+    literals = re.findall(r"\(([^()]*)\)", joined)
+    return joined + "\n" + "".join(literals)
+
+
+def test_t12_t13_all_12_screens_render_without_exceptions_and_show_disclosure():
+    db_file = Path(__file__).resolve().parent.parent / "data" / "bluestock.db"
+    if not db_file.exists():
+        from scripts.make_demo_db import main as make_demo
+
+        make_demo(path=str(db_file), n_funds=8, years=6, seed=1)
+
+    for page in ALL_PAGES:
+        at = AppTest.from_file(str(APP_PATH))
+        at.session_state["active_page"] = page
+        at.run(timeout=60)
+        assert not at.exception, f"Page {page} raised exception: {at.exception}"
+        all_markdown = "\n".join(m.value for m in at.markdown)
+        assert report.DISCLOSURE_TEXT in all_markdown, f"Disclosure missing on page {page}"
+
+
+def test_t14_pdf_export_respects_selected_sections_and_always_includes_disclosure():
+    funds_df = pd.DataFrame(
+        [
+            {"scheme_name": "Alpha Flexi Cap Direct", "category": "Flexi cap", "prob_outperform": 0.78, "expense_ratio": 0.65},
+            {"scheme_name": "Beta Large Cap Direct", "category": "Large cap", "prob_outperform": 0.72, "expense_ratio": 0.55},
+        ]
+    )
+    opt_info = {"ret": 0.135, "vol": 0.142, "sharpe": 0.49, "equal_weight": {"ret": 0.125, "vol": 0.148, "sharpe": 0.41}}
+    sim_summary = {
+        "p5": np.linspace(8e5, 17e5, 61),
+        "p25": np.linspace(8e5, 22e5, 61),
+        "p50": np.linspace(8e5, 26e5, 61),
+        "p75": np.linspace(8e5, 31e5, 61),
+        "p95": np.linspace(8e5, 39e5, 61),
+        "invested_curve": np.linspace(8e5, 17e5, 61),
+        "terminal_median": 26e5,
+        "var95": 100000.0,
+        "cvar95": 150000.0,
+        "max_dd_median": -0.14,
+    }
+    model_summary = {"horizon": 36, "metrics": {"balanced_acc": 0.55, "baseline_acc": 0.50, "auc": 0.57}}
+
+    pdf1 = report.generate_portfolio_pdf(
+        "Sample Mix",
+        funds_df,
+        [0.6, 0.4],
+        opt_info,
+        sim_summary,
+        model_summary=model_summary,
+        sections={"summary": True, "risk_return": False, "outlook": True, "fund_details": False, "model_method": False, "disclosures": False},
+    )
+    assert pdf1.startswith(b"%PDF")
+    txt1 = _extract_pdf_text(pdf1)
+    assert "Suggested allocation mix" in txt1
+    assert "simulated wealth outlook" in txt1
+    assert "Alpha Flexi Cap Direct" not in txt1
+    assert "How the model was tested" not in txt1
+    assert "subject to market risks" in txt1
+
+    pdf2 = report.generate_portfolio_pdf(
+        "Sample Mix",
+        funds_df,
+        [0.6, 0.4],
+        opt_info,
+        sim_summary,
+        model_summary=model_summary,
+        sections={"summary": True, "risk_return": True, "outlook": True, "fund_details": True, "model_method": True},
+    )
+    txt2 = _extract_pdf_text(pdf2)
+    assert "Alpha Flexi Cap Direct" in txt2
+    assert "How the model was tested" in txt2
+    assert "subject to market risks" in txt2
+
+
+def test_predictions_horizon_strict_and_settings_persist(tmp_path):
+    from bluestock import data, db, ingest, optimise
+
+    db_file = tmp_path / "strict_h.db"
+    con = db.connect(db_file)
+    try:
+        db.init_db(con)
+        assert data.load_latest_predictions(con, horizon_m=12).empty
+        mv_before = data.market_data_version(con)
+        pv_before = data.portfolio_version(con)
+        ingest.load_fund_master(
+            con,
+            pd.DataFrame(
+                [
+                    {"scheme_code": "101", "scheme_name": "Fund 1", "category": "Flexi cap"},
+                    {"scheme_code": "102", "scheme_name": "Fund 2", "category": "Large cap"},
+                ]
+            ),
+        )
+        fids = [int(r[0]) for r in con.execute("SELECT fund_id FROM funds ORDER BY fund_id").fetchall()]
+        optimise.save_portfolio(con, "My Portfolio", fids, [0.5, 0.5], {"lookback_y": 5})
+        assert data.market_data_version(con) == mv_before
+        assert data.portfolio_version(con) != pv_before
+    finally:
+        con.close()
