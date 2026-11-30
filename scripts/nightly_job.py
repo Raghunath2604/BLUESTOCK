@@ -22,8 +22,9 @@ def run_nightly(
     horizon: int = 36,
     model_path: str | None = None,
     auto_score: bool = False,
+    all_horizons: bool = False,
 ) -> dict:
-    """Ingest daily NAV file with Q1-Q11 rules, record audit run, and optionally score with champion."""
+    """Ingest daily NAV file with Q1-Q11 rules, record audit run, and optionally score with champion(s)."""
     cfg = load_config()
     con = db.connect(db_path or cfg.db_path)
     db.init_db(con)
@@ -44,19 +45,20 @@ def run_nightly(
         ingest_report = ingest.load_nav(con, raw_df, source=source_path.name, require_master=bool(master_codes))
         _logger.info("Nightly ingestion completed: %s", ingest_report)
 
-        resolved_model = model_path
-        resolved_ver = Path(model_path).stem if model_path else None
-        if not resolved_model and auto_score:
-            champ = data.load_champion_meta(horizon)
-            if champ and champ.get("model_path") and Path(champ["model_path"]).exists():
-                resolved_model = champ["model_path"]
-                resolved_ver = champ.get("version") or Path(resolved_model).stem
+        target_horizons = list(cfg.horizons_months) if all_horizons else [horizon]
+        targets: list[tuple[int, str, str]] = []
+        if model_path and Path(model_path).exists():
+            targets.append((horizon, str(model_path), Path(model_path).stem))
+        elif auto_score:
+            for h in target_horizons:
+                champ = data.load_champion_meta(h)
+                if champ and champ.get("model_path") and Path(champ["model_path"]).exists():
+                    targets.append((int(h), str(champ["model_path"]), str(champ.get("version") or Path(champ["model_path"]).stem)))
 
         scored = 0
-        if resolved_model and Path(resolved_model).exists():
+        if targets:
             import joblib
 
-            model = joblib.load(resolved_model)
             funds = data.load_funds(con, include_held_out=False)
             nav = data.nav_wide(con, funds["fund_id"].tolist())
             benchmarks = data.benchmark_wide(con)
@@ -64,8 +66,10 @@ def run_nightly(
             features.save_features(con, feats)
             latest = feats[feats["asof_date"] == feats["asof_date"].max()].dropna(subset=["ret_36m"])
             if not latest.empty:
-                scores = predict.score_funds(model, latest, horizon, resolved_ver or Path(resolved_model).stem)
-                scored = predict.save_predictions(con, scores)
+                for h, m_path, ver in targets:
+                    model = joblib.load(m_path)
+                    scores = predict.score_funds(model, latest, h, ver)
+                    scored += predict.save_predictions(con, scores)
 
         return {"status": "ok", "ingest": ingest_report, "scored": scored}
     except Exception as exc:
@@ -88,5 +92,6 @@ if __name__ == "__main__":
     parser.add_argument("--horizon", type=int, default=36, help="Scoring horizon in months")
     parser.add_argument("--model-path", default=None, help="Optional champion model path")
     parser.add_argument("--auto-score", action="store_true", help="Use registered local champion model automatically")
+    parser.add_argument("--all-horizons", action="store_true", help="Score all configured horizons with promoted champions")
     args = parser.parse_args()
-    print(json.dumps(run_nightly(args.db, args.nav_file, args.fetch_live, args.horizon, args.model_path, args.auto_score), indent=2))
+    print(json.dumps(run_nightly(args.db, args.nav_file, args.fetch_live, args.horizon, args.model_path, args.auto_score, args.all_horizons), indent=2))

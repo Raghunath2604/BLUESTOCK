@@ -123,6 +123,13 @@ def test_t14_pdf_export_respects_selected_sections_and_always_includes_disclosur
     assert "How the model was tested" in txt2
     assert "subject to market risks" in txt2
 
+    # Ensure XML special characters (&, <) in portfolio or scheme names never break ReportLab Paragraphs
+    xml_df = pd.DataFrame(
+        [{"scheme_name": "Alpha S&P 500 & Value <Direct>", "category": "Flexi & Index", "prob_outperform": 0.71, "expense_ratio": 0.45}]
+    )
+    pdf_xml = report.generate_portfolio_pdf("Core & Satellite <2026>", xml_df, [1.0], opt_info, sim_summary)
+    assert pdf_xml.startswith(b"%PDF")
+
 
 def test_predictions_horizon_strict_and_settings_persist(tmp_path):
     from bluestock import data, db, ingest, optimise

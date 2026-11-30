@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import html
 import io
 from pathlib import Path
 from typing import Any
@@ -206,12 +207,12 @@ def generate_portfolio_pdf(
 
     # Header bar
     hdr = Table(
-        [[Paragraph("<b>Bluestock</b>", body_st), Paragraph(date_label, muted_st)]],
+        [[Paragraph("<b>Bluestock</b>", body_st), Paragraph(html.escape(date_label, quote=False), muted_st)]],
         colWidths=[130 * mm, 44 * mm],
     )
     hdr.setStyle(TableStyle([("ALIGN", (1, 0), (1, 0), "RIGHT"), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))
     story.append(hdr)
-    story.append(Paragraph(f"{portfolio_name}: portfolio review", title_st))
+    story.append(Paragraph(f"{html.escape(str(portfolio_name), quote=False)}: portfolio review", title_st))
     n_funds = len(funds_df)
     months = len(sim_summary["p50"]) - 1
     years_lbl = f"{months // 12}-year" if months % 12 == 0 else f"{months}-month"
@@ -331,7 +332,7 @@ def generate_portfolio_pdf(
             er_txt = f"{float(er):.2f}%" if pd.notna(er) else "-"
             f_rows.append(
                 [
-                    Paragraph(str(row.get("scheme_name", ""))[:45], body_st),
+                    Paragraph(html.escape(str(row.get("scheme_name", ""))[:45], quote=False), body_st),
                     str(row.get("category", "-")),
                     f"{wt * 100:.1f}%",
                     prob_txt,
