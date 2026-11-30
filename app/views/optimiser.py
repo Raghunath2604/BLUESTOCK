@@ -14,6 +14,7 @@ from app.ui_theme import (
     chip_html,
     esc,
     format_pct,
+    format_scheme_name,
     render_disclosure_footer,
     render_page_header,
 )
@@ -86,9 +87,30 @@ def render(cfg, status: dict) -> None:
             opt_m = opt["opt_metrics"]
             eq_m = opt["eq_metrics"]
 
+            min_x, min_y = min_i["vol"] * 100.0, min_i["ret"] * 100.0
+            opt_x, opt_y = opt_m["vol"] * 100.0, opt_m["ret"] * 100.0
+            eq_x, eq_y = eq_m["vol"] * 100.0, eq_m["ret"] * 100.0
+
+            x_vals = [min_x, opt_x, eq_x]
+            y_vals = [min_y, opt_y, eq_y]
+            if not cloud.empty:
+                x_vals.extend((cloud["vol"] * 100.0).tolist())
+                y_vals.extend((cloud["ret"] * 100.0).tolist())
+            if not fr.empty:
+                x_vals.extend((fr["vol"] * 100.0).tolist())
+                y_vals.extend((fr["ret"] * 100.0).tolist())
+            x_min, x_max = min(x_vals), max(x_vals)
+            y_min, y_max = min(y_vals), max(y_vals)
+            x_span = max(x_max - x_min, 0.5)
+            y_span = max(y_max - y_min, 0.5)
+
+            # Place suggested label cleanly in open space without clipping or touching the frontier curve
+            left_pad = 0.30 * x_span if (opt_x - x_min < 0.30 * x_span) else 0.14 * x_span
+            eq_pos = "top center" if abs(eq_y - y_min) < 0.12 * y_span else "bottom center"
+
             fig.add_trace(
                 go.Scatter(
-                    x=[min_i["vol"] * 100.0], y=[min_i["ret"] * 100.0],
+                    x=[min_x], y=[min_y],
                     mode="markers+text", text=["Lowest risk"], textposition="bottom right",
                     marker={"color": TOKENS["ink"], "symbol": "square", "size": 9},
                     textfont={"size": 11, "color": TOKENS["ink"]},
@@ -97,33 +119,56 @@ def render(cfg, status: dict) -> None:
             )
             fig.add_trace(
                 go.Scatter(
-                    x=[opt_m["vol"] * 100.0], y=[opt_m["ret"] * 100.0],
-                    mode="markers+text", text=[opt.get("objective_label", "Suggested mix")], textposition="top left",
+                    x=[opt_x], y=[opt_y],
+                    mode="markers",
                     marker={"color": TOKENS["cobalt"], "symbol": "circle", "size": 10},
-                    textfont={"size": 11, "color": TOKENS["ink"]},
                     name="Suggested mix",
                 )
             )
+            fig.add_annotation(
+                x=opt_x,
+                y=opt_y,
+                text=opt.get("objective_label", "Suggested mix"),
+                showarrow=False,
+                xanchor="right",
+                xshift=-8,
+                yshift=10,
+                font={"size": 11, "color": TOKENS["ink"]},
+            )
             fig.add_trace(
                 go.Scatter(
-                    x=[eq_m["vol"] * 100.0], y=[eq_m["ret"] * 100.0],
-                    mode="markers+text", text=["Your current mix (1/N)"], textposition="bottom center",
+                    x=[eq_x], y=[eq_y],
+                    mode="markers+text", text=["Your current mix (1/N)"], textposition=eq_pos,
                     marker={"color": TOKENS["amber"], "symbol": "diamond", "size": 10},
                     textfont={"size": 11, "color": TOKENS["ink"]},
                     name="Current equal-weight mix",
                 )
             )
             fig.update_layout(
-                height=470,
-                margin={"l": 46, "r": 20, "t": 18, "b": 46},
+                height=435,
+                margin={"l": 46, "r": 24, "t": 22, "b": 46},
                 paper_bgcolor="#FFFFFF",
                 plot_bgcolor="#FFFFFF",
                 showlegend=False,
                 font={"family": "Source Sans Pro, sans-serif", "size": 11.5, "color": TOKENS["muted"]},
-                xaxis={"title": "Risk (annual volatility %)", "gridcolor": "#EDF1F7", "zeroline": False, "ticksuffix": "%"},
-                yaxis={"title": "Return a year (%)", "gridcolor": "#EDF1F7", "zeroline": False, "ticksuffix": "%"},
+                xaxis={
+                    "title": "Risk (annual volatility %)",
+                    "gridcolor": "#EDF1F7",
+                    "zeroline": False,
+                    "ticksuffix": "%",
+                    "range": [x_min - left_pad, x_max + 0.14 * x_span],
+                    "fixedrange": True,
+                },
+                yaxis={
+                    "title": "Return a year (%)",
+                    "gridcolor": "#EDF1F7",
+                    "zeroline": False,
+                    "ticksuffix": "%",
+                    "range": [y_min - 0.18 * y_span, y_max + 0.16 * y_span],
+                    "fixedrange": True,
+                },
             )
-            st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+            st.plotly_chart(fig, width="stretch", config={"displayModeBar": False}, key="opt_frontier_chart")
 
     with col_right:
         with st.container(border=True):
@@ -141,7 +186,7 @@ def render(cfg, status: dict) -> None:
             tbl = ["<table class='bs-table'><thead><tr><th>Fund</th><th style='text-align:right;'>Today</th><th style='text-align:right;'>Suggested</th></tr></thead><tbody>"]
             for nm, we, wo in rows:
                 tbl.append(
-                    f"<tr><td style='font-weight:500;'>{esc(str(nm)[:30])}</td>"
+                    f"<tr><td style='font-weight:500;'>{esc(format_scheme_name(nm, max_len=34))}</td>"
                     f"<td style='text-align:right;color:{TOKENS['muted']};'>{we * 100:.0f}%</td>"
                     f"<td style='text-align:right;font-weight:600;'>{wo * 100:.0f}%</td></tr>"
                 )

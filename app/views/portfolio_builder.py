@@ -13,6 +13,7 @@ from app.ui_theme import (
     TOKENS,
     esc,
     format_pct,
+    format_scheme_name,
     probability_bar_html,
     render_disclosure_footer,
     render_page_header,
@@ -90,7 +91,7 @@ def render(cfg, status: dict) -> None:
                     fid = int(r["fund_id"])
                     tbl.append(
                         f"<tr>"
-                        f"<td style='font-weight:600;'>{esc(str(r['scheme_name'])[:32])}</td>"
+                        f"<td style='font-weight:600;'>{esc(format_scheme_name(r['scheme_name'], plan=r.get('plan'), max_len=34, include_plan=True))}</td>"
                         f"<td style='color:{TOKENS['muted']};'>{esc(r['category'] or '-')}</td>"
                         f"<td style='text-align:right;'>{format_pct(mu_map.get(fid, r['ret_3y_ann']), 1)}</td>"
                         f"<td style='text-align:right;'>{format_pct(vol_map.get(fid, r['vol_12m']), 1)}</td>"

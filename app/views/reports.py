@@ -13,6 +13,7 @@ from app.ui_theme import (
     esc,
     format_currency,
     format_pct,
+    format_scheme_name,
     plot_fan_chart,
     render_disclosure_footer,
     render_page_header,
@@ -192,13 +193,13 @@ def render(cfg, status: dict) -> None:
                 st.markdown(rr_html, unsafe_allow_html=True)
 
             if sec_outlook:
-                st.plotly_chart(plot_fan_chart(sim_sum, currency_style=cur_style, height=220), width="stretch", config={"displayModeBar": False})
+                st.plotly_chart(plot_fan_chart(sim_sum, currency_style=cur_style, height=220), width="stretch", config={"displayModeBar": False}, key="rep_fan_chart")
 
             if sec_funds:
                 st.markdown("<div style='font-weight:600;font-size:13px;margin:8px 0 4px 0;'>Fund-by-fund allocation</div>", unsafe_allow_html=True)
                 ftbl = ["<table class='bs-table'><thead><tr><th>Scheme</th><th>Category</th><th style='text-align:right;'>Weight</th></tr></thead><tbody>"]
                 for (_, fr), wt in zip(funds_sub.iterrows(), weights_vec):
-                    ftbl.append(f"<tr><td>{esc(str(fr['scheme_name'])[:38])}</td><td style='color:{TOKENS['muted']};'>{esc(fr['category'])}</td><td style='text-align:right;font-weight:600;'>{wt * 100:.1f}%</td></tr>")
+                    ftbl.append(f"<tr><td>{esc(format_scheme_name(fr['scheme_name'], max_len=38))}</td><td style='color:{TOKENS['muted']};'>{esc(fr['category'])}</td><td style='text-align:right;font-weight:600;'>{wt * 100:.1f}%</td></tr>")
                 ftbl.append("</tbody></table>")
                 st.markdown("".join(ftbl), unsafe_allow_html=True)
 

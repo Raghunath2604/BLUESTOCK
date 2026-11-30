@@ -126,12 +126,13 @@ def load_latest_features(con: sqlite3.Connection, offset: int = 0) -> pd.DataFra
     """Load latest (or prior by offset) month-end computed features joined with fund master attributes."""
     query = """
         SELECT f.fund_id, f.scheme_code, f.scheme_name, f.amc, f.category, f.plan,
-               f.launch_date, f.expense_ratio, f.aum_cr, f.benchmark,
+               f.launch_date, COALESCE(ft.expense_ratio, f.expense_ratio) AS expense_ratio,
+               f.aum_cr, f.benchmark,
                COALESCE(f.is_active, 1) AS is_active, COALESCE(f.hold_out, 0) AS hold_out,
                COALESCE(f.data_source, 'amfi') AS data_source,
                ft.asof_date, ft.ret_1m, ft.ret_3m, ft.ret_6m, ft.ret_12m, ft.ret_36m,
                ft.vol_12m, ft.mdd_12m, ft.sharpe_12m, ft.sortino_12m, ft.rank_12m_cat,
-               ft.fund_age_years, ft.beta_12m, ft.alpha_12m, ft.consistency_36m, ft.sip_xirr_3y
+               ft.aum_log, ft.fund_age_years, ft.beta_12m, ft.alpha_12m, ft.consistency_36m, ft.sip_xirr_3y
         FROM funds f
         LEFT JOIN features ft ON ft.fund_id = f.fund_id
           AND ft.asof_date = (SELECT DISTINCT asof_date FROM features ORDER BY asof_date DESC LIMIT 1 OFFSET ?)

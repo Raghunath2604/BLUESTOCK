@@ -50,8 +50,8 @@ def _plot_walk_forward_diagram(horizon_m: int, n_folds: int = 5, test_m: int = 1
         paper_bgcolor="#FFFFFF",
         plot_bgcolor="#FFFFFF",
         showlegend=False,
-        xaxis={"visible": False},
-        yaxis={"showgrid": False},
+        xaxis={"visible": False, "fixedrange": True},
+        yaxis={"showgrid": False, "fixedrange": True},
         font={"family": "Hanken Grotesk, sans-serif", "size": 12, "color": TOKENS["muted"]},
     )
     return fig
@@ -111,10 +111,10 @@ def render(cfg, status: dict) -> None:
                     paper_bgcolor="#FFFFFF",
                     plot_bgcolor="#FFFFFF",
                     showlegend=False,
-                    yaxis={"ticksuffix": "%", "gridcolor": "#EDF1F7", "range": [40, max(75, max(accs) + 5)]},
-                    xaxis={"showgrid": False, "linecolor": TOKENS["rule"]},
+                    yaxis={"ticksuffix": "%", "gridcolor": "#EDF1F7", "range": [40, max(75, max(accs) + 5)], "fixedrange": True},
+                    xaxis={"showgrid": False, "linecolor": TOKENS["rule"], "fixedrange": True},
                 )
-                st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+                st.plotly_chart(fig, width="stretch", config={"displayModeBar": False}, key="mh_acc_chart")
 
         with st.container(border=True):
             st.markdown("<div class='bs-panel-title'>Recent training runs and baselines</div>", unsafe_allow_html=True)
@@ -182,6 +182,7 @@ def render(cfg, status: dict) -> None:
                 _plot_walk_forward_diagram(h_m, cfg.walk_forward["n_folds"], cfg.walk_forward["test_months"]),
                 width="stretch",
                 config={"displayModeBar": False},
+                key="mh_wf_chart",
             )
             st.markdown(
                 f"<div style='font-size:12px;color:{TOKENS['muted']};'>"

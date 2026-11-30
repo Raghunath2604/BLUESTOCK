@@ -66,6 +66,8 @@ def test_t12_t13_all_12_screens_render_without_exceptions_and_show_disclosure():
         assert not at.exception, f"Page {page} raised exception: {at.exception}"
         all_markdown = "\n".join(m.value for m in at.markdown)
         assert report.DISCLOSURE_TEXT in all_markdown, f"Disclosure missing on page {page}"
+        if page == "Fund detail" and (Path(__file__).resolve().parent.parent / "models" / "champion_h36.json").exists():
+            assert "Score breakdown unavailable" not in all_markdown, "Fund detail failed to compute score drivers"
 
 
 def test_t14_pdf_export_respects_selected_sections_and_always_includes_disclosure():

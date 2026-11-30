@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import html
+import re
 from pathlib import Path
 from typing import Any
 
@@ -162,13 +163,19 @@ def inject_theme_css() -> None:
       }}
     }}
     section[data-testid="stSidebar"] > div {{
-      padding: 18px 14px 16px 14px !important;
+      padding: 12px 12px 10px 12px !important;
+    }}
+    section[data-testid="stSidebar"] [data-testid="stVerticalBlock"] {{
+      gap: 0.10rem !important;
+    }}
+    section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] {{
+      margin-bottom: 0 !important;
     }}
     .block-container {{
-      padding-top: 28px !important;
+      padding-top: 24px !important;
       padding-left: 40px !important;
       padding-right: 40px !important;
-      padding-bottom: 28px !important;
+      padding-bottom: 24px !important;
       max-width: 1204px !important;
     }}
     div[data-testid="stVerticalBlockBorderWrapper"] {{
@@ -177,6 +184,14 @@ def inject_theme_css() -> None:
       border-radius: 3px !important;
       box-shadow: none !important;
       padding: 18px 20px !important;
+    }}
+    /* Disabled checked switch (mandatory report disclosure toggle) stays visibly active in Cobalt */
+    div[data-testid="stCheckbox"]:has(input:checked:disabled) label > div:first-of-type {{
+      background-color: var(--bs-cobalt) !important;
+      opacity: 0.72 !important;
+    }}
+    div[data-testid="stCheckbox"]:has(input:checked:disabled) label > div:first-of-type > div {{
+      background-color: #FFFFFF !important;
     }}
     /* Primary and secondary buttons */
     button[kind="primary"], div[data-testid="stDownloadButton"] button {{
@@ -198,38 +213,44 @@ def inject_theme_css() -> None:
       box-shadow: none !important;
     }}
     /* Sidebar navigation button styling via st.container(key=...) */
-    section[data-testid="stSidebar"] [class*="st-key-bs_nav_btn"] button {{
+    section[data-testid="stSidebar"] [class*="st-key-bs_nav_"] button {{
       width: 100%;
+      min-height: 28px !important;
+      height: auto !important;
       justify-content: flex-start !important;
       text-align: left !important;
-      background: transparent !important;
       border: none !important;
-      border-left: 2.5px solid transparent !important;
       border-radius: 3px !important;
-      padding: 6px 10px !important;
+      padding: 4px 10px !important;
       font-size: 13.5px !important;
-      font-weight: 400 !important;
-      color: var(--bs-ink) !important;
       margin: 0 !important;
       box-shadow: none !important;
+    }}
+    section[data-testid="stSidebar"] [class*="st-key-bs_nav_"] button > div,
+    section[data-testid="stSidebar"] [class*="st-key-bs_nav_"] button [data-testid="stMarkdownContainer"],
+    section[data-testid="stSidebar"] [class*="st-key-bs_nav_"] button p {{
+      width: 100% !important;
+      text-align: left !important;
+      justify-content: flex-start !important;
+      margin: 0 !important;
+    }}
+    section[data-testid="stSidebar"] [class*="st-key-bs_nav_btn"] button {{
+      background: transparent !important;
+      border-left: 2.5px solid transparent !important;
+      font-weight: 400 !important;
+      color: var(--bs-ink) !important;
     }}
     section[data-testid="stSidebar"] [class*="st-key-bs_nav_btn"] button:hover {{
       background-color: rgba(33, 71, 184, 0.08) !important;
     }}
+    section[data-testid="stSidebar"] [class*="st-key-bs_nav_btn"] button:focus:not(:focus-visible) {{
+      background: transparent !important;
+    }}
     section[data-testid="stSidebar"] [class*="st-key-bs_nav_active"] button {{
-      width: 100%;
-      justify-content: flex-start !important;
-      text-align: left !important;
       background-color: #DCE3F5 !important;
-      border: none !important;
       border-left: 2.5px solid var(--bs-cobalt) !important;
-      border-radius: 3px !important;
-      padding: 6px 10px !important;
-      font-size: 13.5px !important;
       font-weight: 600 !important;
       color: var(--bs-cobalt) !important;
-      margin: 0 !important;
-      box-shadow: none !important;
     }}
     .bs-page-title {{
       font-family: 'Source Serif Pro', 'Source Serif 4', Georgia, serif;
@@ -345,6 +366,27 @@ def inject_theme_css() -> None:
 def esc(val: Any) -> str:
     """Escape dynamic text cleanly before embedding into HTML snippets."""
     return html.escape("" if val is None else str(val), quote=True)
+
+
+def format_scheme_name(
+    name: str | None,
+    plan: str | None = None,
+    max_len: int = 38,
+    include_plan: bool = False,
+) -> str:
+    """Shorten noisy AMFI scheme names at word boundaries without mid-word clipping."""
+    txt = re.sub(r"\s*\(erstwhile[^)]*\)", "", str(name or ""), flags=re.IGNORECASE).strip()
+    txt = re.sub(r"\s{2,}", " ", txt)
+    suffix = ""
+    if include_plan and plan and str(plan).strip().lower() not in txt.lower():
+        suffix = f" · {str(plan).strip()}"
+    budget = max(12, max_len - len(suffix))
+    if len(txt) > budget:
+        cut = txt[: max(1, budget - 1)]
+        if " " in cut:
+            cut = cut.rsplit(" ", 1)[0]
+        txt = cut.rstrip(" -–,") + "…"
+    return f"{txt}{suffix}"
 
 
 def chip_html(text: str, tone: str = "tint") -> str:
@@ -520,6 +562,7 @@ def plot_fan_chart(sim_summary: dict[str, Any], currency_style: str = "lakh_cror
             "showgrid": False,
             "zeroline": False,
             "linecolor": TOKENS["rule"],
+            "fixedrange": True,
         },
         yaxis={
             "tickmode": "array",
@@ -528,6 +571,7 @@ def plot_fan_chart(sim_summary: dict[str, Any], currency_style: str = "lakh_cror
             "gridcolor": "#EDF1F7",
             "zeroline": False,
             "range": [0, max_y * 1.08],
+            "fixedrange": True,
         },
     )
     return fig
@@ -564,7 +608,7 @@ def plot_rebased_comparison(fund_series: pd.Series, bm_series: pd.Series | None,
         plot_bgcolor="#FFFFFF",
         showlegend=False,
         font={"family": "Source Sans Pro, sans-serif", "size": 11, "color": TOKENS["muted"]},
-        xaxis={"showgrid": False, "linecolor": TOKENS["rule"]},
-        yaxis={"gridcolor": "#EDF1F7", "zeroline": False},
+        xaxis={"showgrid": False, "linecolor": TOKENS["rule"], "fixedrange": True},
+        yaxis={"gridcolor": "#EDF1F7", "zeroline": False, "fixedrange": True},
     )
     return fig

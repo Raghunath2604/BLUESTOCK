@@ -75,7 +75,7 @@ def render(cfg, status: dict) -> None:
             days_map = {"1 month": 21, "6 months": 126, "1 year": 252, "3 years": 756, "5 years": 1260, "Since launch": 100000}
             f_ser = nav[fid].dropna().tail(days_map[period]) if fid in nav.columns else pd.Series(dtype=float)
             b_ser = bm[bm_name].dropna() if not bm.empty and bm_name in bm.columns else None
-            st.plotly_chart(plot_rebased_comparison(f_ser, b_ser, str(row["scheme_name"]), bm_name, height=240), width="stretch", config={"displayModeBar": False})
+            st.plotly_chart(plot_rebased_comparison(f_ser, b_ser, str(row["scheme_name"]), bm_name, height=240), width="stretch", config={"displayModeBar": False}, key="fd_nav_chart")
 
             # 4 headline metrics (true calendar 3-year benchmark CAGR)
             bm_ret_3y = None

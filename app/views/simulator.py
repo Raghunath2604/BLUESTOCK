@@ -101,7 +101,7 @@ def render(cfg, status: dict) -> None:
                 st.markdown("<div class='bs-panel-title'>Portfolio value, month by month</div>", unsafe_allow_html=True)
             with th_r:
                 st.markdown(f"<div style='text-align:right;font-size:12px;color:{TOKENS['muted']};'>Dark band: middle half of outcomes. Light band: 9 in 10 outcomes.</div>", unsafe_allow_html=True)
-            st.plotly_chart(plot_fan_chart(sim_sum, currency_style=cur_style, height=280), width="stretch", config={"displayModeBar": False})
+            st.plotly_chart(plot_fan_chart(sim_sum, currency_style=cur_style, height=280), width="stretch", config={"displayModeBar": False}, key="sim_fan_chart")
 
         with st.container(border=True):
             hl, hr = st.columns([2, 1])
@@ -129,16 +129,27 @@ def render(cfg, status: dict) -> None:
                             (p95_v, f"95th {format_currency(p95_v, cur_style).replace('₹', '')}")]:
                 fig_h.add_vline(x=xv, line_dash="dot", line_color=TOKENS["ink"], line_width=1.4)
                 fig_h.add_annotation(x=xv, y=1.02, yref="paper", text=lbl, showarrow=False, font={"size": 11, "color": TOKENS["ink"]}, xanchor="left", xshift=4)
+            x_min = float(min(clipped.min(), p5_v)) if len(clipped) else 0.0
+            x_max = float(max(clipped.max(), p95_v * 1.05)) if len(clipped) else 1.0
+            x_ticks = np.linspace(x_min, x_max, 5)
+            x_labels = [format_currency(t, style=cur_style, short=True) for t in x_ticks]
             fig_h.update_layout(
                 height=210,
                 margin={"l": 24, "r": 24, "t": 28, "b": 30},
                 paper_bgcolor="#FFFFFF",
                 plot_bgcolor="#FFFFFF",
                 showlegend=False,
-                yaxis={"visible": False},
-                xaxis={"showgrid": False, "linecolor": TOKENS["rule"]},
+                yaxis={"visible": False, "fixedrange": True},
+                xaxis={
+                    "showgrid": False,
+                    "linecolor": TOKENS["rule"],
+                    "tickmode": "array",
+                    "tickvals": x_ticks,
+                    "ticktext": x_labels,
+                    "fixedrange": True,
+                },
             )
-            st.plotly_chart(fig_h, width="stretch", config={"displayModeBar": False})
+            st.plotly_chart(fig_h, width="stretch", config={"displayModeBar": False}, key="sim_hist_chart")
 
     with right_col:
         with st.container(border=True):
@@ -152,6 +163,16 @@ def render(cfg, status: dict) -> None:
 
         with st.container(border=True):
             st.markdown(f"<div class='bs-panel-title'>Outcomes after {yrs} years</div>", unsafe_allow_html=True)
+            var_val = float(sim_sum["var95"])
+            cvar_val = float(sim_sum["cvar95"])
+            if var_val <= 0 and cvar_val <= 0:
+                risk_label = "95% VaR / CVaR (vs invested)"
+                risk_txt = f"+{format_currency(abs(var_val), cur_style)} · +{format_currency(abs(cvar_val), cur_style)} surplus"
+                risk_col = TOKENS["gain"]
+            else:
+                risk_label = "95% VaR / CVaR (loss vs invested)"
+                risk_txt = f"{format_currency(var_val, cur_style)} · {format_currency(cvar_val, cur_style)}"
+                risk_col = TOKENS["ink"]
             out_html = f"""
             <table class='bs-table' style='margin-top:4px;'>
               <tr><td style='color:{TOKENS['muted']};'>Good market (95th)</td><td style='text-align:right;font-weight:600;'>{format_currency(float(sim_sum['p95'][-1]), cur_style)}</td></tr>
@@ -159,7 +180,7 @@ def render(cfg, status: dict) -> None:
               <tr><td style='color:{TOKENS['muted']};'>Typical (median)</td><td style='text-align:right;font-weight:600;'>{format_currency(float(sim_sum['p50'][-1]), cur_style)}</td></tr>
               <tr><td style='color:{TOKENS['muted']};'>Below average (25th)</td><td style='text-align:right;font-weight:600;'>{format_currency(float(sim_sum['p25'][-1]), cur_style)}</td></tr>
               <tr><td style='color:{TOKENS['muted']};'>Poor market (5th)</td><td style='text-align:right;font-weight:600;'>{format_currency(float(sim_sum['p5'][-1]), cur_style)}</td></tr>
-              <tr><td style='color:{TOKENS['muted']};'>95% VaR / CVaR (loss vs invested)</td><td style='text-align:right;font-weight:600;'>{format_currency(sim_sum['var95'], cur_style)} · {format_currency(sim_sum['cvar95'], cur_style)}</td></tr>
+              <tr><td style='color:{TOKENS['muted']};'>{risk_label}</td><td style='text-align:right;font-weight:600;color:{risk_col};'>{risk_txt}</td></tr>
               <tr><td style='color:{TOKENS['muted']};'>Median max drawdown</td><td style='text-align:right;font-weight:600;color:{TOKENS['loss']};'>{format_pct(sim_sum['max_dd_median'], 1)}</td></tr>
             </table>
             """

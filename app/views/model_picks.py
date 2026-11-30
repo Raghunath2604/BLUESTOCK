@@ -13,6 +13,7 @@ from app.ui_theme import (
     chip_html,
     esc,
     format_pct,
+    format_scheme_name,
     probability_bar_html,
     render_disclosure_footer,
     render_page_header,
@@ -89,7 +90,7 @@ def render(cfg, status: dict) -> None:
                     tbl.append(
                         f"<tr>"
                         f"<td style='color:{TOKENS['muted']};'>{int(r['rank'])}</td>"
-                        f"<td style='font-weight:600;'>{esc(str(r['scheme_name'])[:36])}</td>"
+                        f"<td style='font-weight:600;'>{esc(format_scheme_name(r['scheme_name'], plan=r.get('plan'), max_len=38, include_plan=True))}</td>"
                         f"<td style='color:{TOKENS['muted']};'>{esc(r['category'] or '-')}</td>"
                         f"<td>{probability_bar_html(r['prob_outperform'])}</td>"
                         f"<td style='text-align:right;'>{format_pct(r['ret_3y_ann'], 1)}</td>"
@@ -129,7 +130,10 @@ def render(cfg, status: dict) -> None:
             st.markdown("<div class='bs-panel-title'>Add to a portfolio</div>", unsafe_allow_html=True)
             st.markdown("<div class='bs-panel-sub'>Select up to 8 funds, then continue to set limits and build the mix.</div>", unsafe_allow_html=True)
             if not merged.empty:
-                opts = {f"{int(r['rank'])}. {r['scheme_name']}": int(r["fund_id"]) for _, r in merged.head(30).iterrows()}
+                opts = {
+                    f"{int(r['rank'])}. {format_scheme_name(r['scheme_name'], plan=r.get('plan'), max_len=44, include_plan=True)}": int(r["fund_id"])
+                    for _, r in merged.head(30).iterrows()
+                }
                 id_to_lbl = {v: k for k, v in opts.items()}
                 cur_ids = [fid for fid in ss.get("portfolio_fund_ids", []) if fid in id_to_lbl]
                 picked = st.multiselect(
@@ -141,7 +145,7 @@ def render(cfg, status: dict) -> None:
                     key="mp_basket_ms",
                 )
                 ss["portfolio_fund_ids"] = [opts[k] for k in picked]
-                chips = " ".join(chip_html(k.split(". ", 1)[1][:24], "tint") for k in picked)
+                chips = " ".join(chip_html(format_scheme_name(k.split(". ", 1)[1], max_len=26), "tint") for k in picked)
                 if chips:
                     st.markdown(f"<div style='margin:6px 0 10px 0;line-height:2.0;'>{chips}</div>", unsafe_allow_html=True)
                 if st.button(f"Continue with {len(picked)} funds", type="primary", key="mp_continue", disabled=len(picked) < 2, width="stretch"):

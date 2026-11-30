@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 
+import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
 
@@ -30,7 +31,7 @@ def render(cfg, status: dict) -> None:
 
     with left_col, st.container(border=True):
             st.markdown("<div class='bs-panel-title'>Your goal</div>", unsafe_allow_html=True)
-            goal = float(st.number_input("Target amount (₹)", 100000, 500000000, 20000000, step=500000, key="sp_goal"))
+            goal = float(st.number_input("Target amount (₹)", 100000, 500000000, 20000000, step=100000, key="sp_goal"))
             st.caption(f"₹{format_indian_int(goal)}")
             years = int(st.slider("Years to invest", 1, 30, 15, format="%d years", key="sp_years"))
             ret_opt = st.segmented_control(
@@ -77,6 +78,9 @@ def render(cfg, status: dict) -> None:
             with hr:
                 st.markdown(f"<div style='text-align:right;font-size:12px;color:{TOKENS['muted']};'>Light blue: what you put in. Dark blue: what it earns.</div>", unsafe_allow_html=True)
 
+            max_tot = max(total_yr) if total_yr else 1.0
+            y_ticks = np.linspace(0.0, max_tot * 1.05, 5)
+            y_labels = [format_currency(v, style=cur_style, short=True) for v in y_ticks]
             fig = go.Figure(
                 data=[
                     go.Bar(name="What you put in", x=yrs_list, y=invested_yr, marker_color="#B8C9EE"),
@@ -85,16 +89,23 @@ def render(cfg, status: dict) -> None:
             )
             fig.update_layout(
                 barmode="stack",
-                height=290,
-                margin={"l": 46, "r": 14, "t": 12, "b": 32},
+                height=255,
+                margin={"l": 56, "r": 14, "t": 12, "b": 28},
                 paper_bgcolor="#FFFFFF",
                 plot_bgcolor="#FFFFFF",
                 showlegend=False,
                 font={"family": "Source Sans Pro, sans-serif", "size": 11.5, "color": TOKENS["muted"]},
-                xaxis={"showgrid": False, "linecolor": TOKENS["rule"]},
-                yaxis={"gridcolor": "#EDF1F7", "zeroline": False},
+                xaxis={"showgrid": False, "linecolor": TOKENS["rule"], "fixedrange": True},
+                yaxis={
+                    "gridcolor": "#EDF1F7",
+                    "zeroline": False,
+                    "tickmode": "array",
+                    "tickvals": y_ticks,
+                    "ticktext": y_labels,
+                    "fixedrange": True,
+                },
             )
-            st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+            st.plotly_chart(fig, width="stretch", config={"displayModeBar": False}, key="sp_bar_chart")
 
         with st.container(border=True):
             milestones = [y for y in (5, 10, 15, 20, 25, 30) if y <= years]

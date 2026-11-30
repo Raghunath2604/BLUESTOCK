@@ -11,6 +11,7 @@ from app.ui_theme import (
     chip_html,
     esc,
     format_pct,
+    format_scheme_name,
     peer_range_bar_html,
     probability_bar_html,
     render_disclosure_footer,
@@ -118,7 +119,7 @@ def render(cfg, status: dict) -> None:
                 )
                 rows_html.append(
                     f"<tr>"
-                    f"<td style='font-weight:600;'>{esc(str(r['scheme_name'])[:34])}</td>"
+                    f"<td style='font-weight:600;'>{esc(format_scheme_name(r['scheme_name'], plan=r.get('plan'), max_len=36, include_plan=(sel_plan == 'All')))}</td>"
                     f"<td style='color:{TOKENS['muted']};'>{esc(r['category'] or '-')}</td>"
                     f"<td style='text-align:right;color:{r1_cls};font-weight:500;'>{format_pct(r['ret_1y_ann'], 1)}</td>"
                     f"<td style='text-align:right;'>{format_pct(r['ret_3y_ann'], 1)}</td>"

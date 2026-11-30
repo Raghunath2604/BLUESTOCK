@@ -12,6 +12,7 @@ from app.ui_theme import (
     chip_html,
     esc,
     format_currency,
+    format_scheme_name,
     plot_fan_chart,
     plot_rebased_comparison,
     probability_bar_html,
@@ -91,7 +92,7 @@ def render(cfg, status: dict) -> None:
                             f"<div class='bs-kpi-value' style='font-size:24px;padding-top:5px;'>₹{lo} to {hi}</div>",
                             unsafe_allow_html=True,
                         )
-                    st.plotly_chart(plot_fan_chart(sim_sum, currency_style=cur_style, height=270), width="stretch", config={"displayModeBar": False})
+                    st.plotly_chart(plot_fan_chart(sim_sum, currency_style=cur_style, height=270), width="stretch", config={"displayModeBar": False}, key="ov_fan_chart")
                 except ValueError as exc:
                     st.info(f"Select at least 2 funds with 6+ months history to project outcomes ({exc}).")
             else:
@@ -114,9 +115,11 @@ def render(cfg, status: dict) -> None:
                 top5 = preds.head(5)
                 rows_html = ["<table class='bs-table'><thead><tr><th>Fund</th><th style='width:46%;text-align:right;'>Chance</th></tr></thead><tbody>"]
                 for _, r in top5.iterrows():
+                    disp_name = format_scheme_name(r["scheme_name"], max_len=36)
+                    plan_lbl = f" · {r['plan']}" if r.get("plan") else ""
                     rows_html.append(
-                        f"<tr><td><div style='font-weight:600;color:{TOKENS['ink']};'>{esc(str(r['scheme_name'])[:36])}</div>"
-                        f"<div style='font-size:11.5px;color:{TOKENS['muted']};'>{esc(r['category'] or '-')}</div></td>"
+                        f"<tr><td><div style='font-weight:600;color:{TOKENS['ink']};'>{esc(disp_name)}</div>"
+                        f"<div style='font-size:11.5px;color:{TOKENS['muted']};'>{esc((r['category'] or '-') + plan_lbl)}</div></td>"
                         f"<td>{probability_bar_html(r['prob_outperform'])}</td></tr>"
                     )
                 rows_html.append("</tbody></table>")
@@ -137,12 +140,13 @@ def render(cfg, status: dict) -> None:
                 bm_name = str(watch_row.get("benchmark") or "NIFTY 500")
                 w_l, w_r = st.columns([3, 1])
                 with w_l:
-                    st.markdown(f"<div class='bs-panel-title'>Watchlist: {esc(str(watch_row['scheme_name'])[:38])} against its benchmark</div>", unsafe_allow_html=True)
+                    watch_lbl = format_scheme_name(watch_row["scheme_name"], max_len=40)
+                    st.markdown(f"<div class='bs-panel-title'>Watchlist: {esc(watch_lbl)} against its benchmark</div>", unsafe_allow_html=True)
                 with w_r:
                     st.markdown(f"<div style='text-align:right;font-size:12px;color:{TOKENS['muted']};'>Rebased to 100</div>", unsafe_allow_html=True)
                 f_ser = nav[fid].dropna().tail(252)
                 b_ser = bm[bm_name].dropna() if not bm.empty and bm_name in bm.columns else None
-                st.plotly_chart(plot_rebased_comparison(f_ser, b_ser, str(watch_row["scheme_name"]), bm_name, height=205), width="stretch", config={"displayModeBar": False})
+                st.plotly_chart(plot_rebased_comparison(f_ser, b_ser, str(watch_row["scheme_name"]), bm_name, height=205), width="stretch", config={"displayModeBar": False}, key="ov_watch_chart")
             else:
                 st.info("Watchlist chart will appear once fund NAV history is loaded.")
 

@@ -52,7 +52,7 @@ def _render_sidebar(active_page: str, status: dict) -> None:
     with st.sidebar:
         st.markdown(
             f"""
-            <div style='display:flex;align-items:center;gap:9px;padding:2px 6px 14px 6px;'>
+            <div style='display:flex;align-items:center;gap:9px;padding:0 6px 8px 6px;'>
               <svg width='20' height='20' viewBox='0 0 20 20' xmlns='http://www.w3.org/2000/svg'>
                 <rect width='20' height='20' rx='3' fill='{TOKENS['cobalt']}'/>
                 <path d='M5 13L9 9L12 11.5L15.5 6.5' stroke='#FFFFFF' stroke-width='1.8' fill='none' stroke-linecap='round' stroke-linejoin='round'/>
@@ -66,7 +66,7 @@ def _render_sidebar(active_page: str, status: dict) -> None:
         for group_label, items in NAV_GROUPS:
             if group_label:
                 st.markdown(
-                    f"<div style='font-size:11.5px;font-weight:500;color:{TOKENS['muted']};margin:12px 0 4px 8px;'>{group_label}</div>",
+                    f"<div style='font-size:11px;font-weight:500;line-height:1.25;color:{TOKENS['muted']};padding:8px 0 2px 8px;'>{group_label}</div>",
                     unsafe_allow_html=True,
                 )
             for item in items:
@@ -80,7 +80,7 @@ def _render_sidebar(active_page: str, status: dict) -> None:
         src_note = "Synthetic demo data active." if status.get("is_synthetic_funds") else "Real AMFI/MFAPI NAV data. Sample SIP rows are illustrative."
         st.markdown(
             f"""
-            <div style='margin-top:26px;padding:10px 6px 0 6px;border-top:1px solid {TOKENS['rule']};font-size:11px;line-height:1.45;color:{TOKENS['muted']};'>
+            <div style='margin-top:6px;padding:7px 6px 0 6px;border-top:1px solid {TOKENS['rule']};font-size:10.5px;line-height:1.34;color:{TOKENS['muted']};'>
               {src_note}<br/><br/>
               Mutual fund investments are subject to market risks. Read all scheme-related documents carefully.
             </div>

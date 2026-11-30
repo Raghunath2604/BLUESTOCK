@@ -104,7 +104,9 @@ def test_data_access_and_metrics_core(tmp_path):
         assert labels.save_labels(con, lbl_df) == len(lbl_df)
         assert not bm_mat.empty and not ret_m.empty
         assert len(data.load_sip_records(con, fund_id=int(funds_tbl.iloc[0]["fund_id"]))) == 1
-        assert len(data.load_latest_features(con)) == 2
+        latest_f = data.load_latest_features(con)
+        assert len(latest_f) == 2
+        assert {"aum_log", "expense_ratio", "ret_12m", "vol_12m"}.issubset(latest_f.columns)
         scr = data.load_fund_screener_data(con, horizon_m=12, nav=nav_mat)
         assert len(scr) == 2
         st_info = data.load_pipeline_status(con)
