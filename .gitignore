@@ -19,8 +19,15 @@ mlruns/
 *.sqlite-*
 *.joblib
 
-# Environment & OS files
+# Environment, secrets & OS files
 .env
 .env.*
+.streamlit/secrets.toml
+*.pem
+*.key
+*.p12
+*.pfx
+.coverage
+coverage.xml
 .DS_Store
 Thumbs.db

@@ -11,3 +11,10 @@ models/
 *.db
 *.sqlite*
 *.joblib
+.env
+.env.*
+.streamlit/secrets.toml
+*.pem
+*.key
+*.p12
+*.pfx
