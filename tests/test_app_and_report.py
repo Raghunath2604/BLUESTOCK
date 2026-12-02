@@ -156,3 +156,86 @@ def test_predictions_horizon_strict_and_settings_persist(tmp_path):
         assert data.portfolio_version(con) != pv_before
     finally:
         con.close()
+
+
+def test_interactive_cross_screen_workflows_and_saved_mix_roundtrip(tmp_path):
+    """Exercise interactive Builder -> Optimiser -> Simulator -> SIP planner navigation and saved-mix reload."""
+    from app import state
+    from bluestock import data, db, ingest
+
+    # 1. Verify UI save/load portfolio state helpers against an isolated DB without mutating live data
+    iso_db = tmp_path / "ui_workflow.db"
+    con = db.connect(iso_db)
+    try:
+        db.init_db(con)
+        ingest.load_fund_master(
+            con,
+            pd.DataFrame(
+                [
+                    {"scheme_code": "201", "scheme_name": "Alpha Growth Direct", "category": "Flexi cap"},
+                    {"scheme_code": "202", "scheme_name": "Beta Mid Cap Direct", "category": "Mid cap"},
+                ]
+            ),
+        )
+        fids = [int(r[0]) for r in con.execute("SELECT fund_id FROM funds ORDER BY fund_id").fetchall()]
+        dates = pd.date_range("2023-01-31", periods=18, freq="ME")
+        nav_rows = []
+        for idx, fid in enumerate(fids):
+            vals = 100.0 * np.cumprod(1.0 + 0.01 + 0.002 * idx + np.sin(np.arange(18)) * 0.015)
+            for dt, nav in zip(dates, vals):
+                nav_rows.append({"scheme_code": str(201 + idx), "nav_date": dt.strftime("%Y-%m-%d"), "nav": float(nav)})
+        ingest.load_nav(con, pd.DataFrame(nav_rows), source="test_nav")
+        pid = state.save_portfolio_for_ui(str(iso_db), "UI Saved Mix", fids, [0.55, 0.45], {"lookback_y": 3})
+        saved = state.get_saved_portfolios(str(iso_db), data.portfolio_version(con))
+        assert int(saved.iloc[0]["portfolio_id"]) == pid
+        loaded = state.load_portfolio_for_ui(str(iso_db), pid)
+        assert loaded["name"] == "UI Saved Mix"
+        assert sorted(loaded["weights_df"]["fund_id"].astype(int).tolist()) == sorted(fids)
+        assert np.isclose(float(loaded["weights_df"]["weight"].sum()), 1.0)
+        res_bare = ingest.load_nav(
+            con,
+            pd.DataFrame([{"scheme_code": "299", "nav_date": "2024-01-31", "nav": 12.34}]),
+            source="csv",
+        )
+        assert res_bare["added"] == 1
+    finally:
+        con.close()
+
+    # 2. Verify live AppTest button navigation across Portfolio builder -> Optimiser -> Simulator -> SIP planner
+    db_file = Path(__file__).resolve().parent.parent / "data" / "bluestock.db"
+    if not db_file.exists():
+        from scripts.make_demo_db import main as make_demo
+
+        make_demo(path=str(db_file), n_funds=8, years=6, seed=1)
+
+    con = db.connect(db_file)
+    try:
+        demo_fids = data.load_funds(con)["fund_id"].astype(int).tolist()[:3]
+    finally:
+        con.close()
+
+    at = AppTest.from_file(str(APP_PATH))
+    at.session_state["active_page"] = "Portfolio builder"
+    at.session_state["portfolio_fund_ids"] = demo_fids
+    at.run(timeout=60)
+    assert not at.exception
+    at.button(key="pb_build").click().run(timeout=60)
+    assert not at.exception
+    assert at.session_state["active_page"] == "Optimiser"
+    assert any(b.key == "opt_sim" for b in at.button)
+
+    at.button(key="opt_sim").click().run(timeout=60)
+    assert not at.exception
+    assert at.session_state["active_page"] == "Simulator"
+    assert any(b.key == "sim_to_sip" for b in at.button)
+
+    at.button(key="sim_to_sip").click().run(timeout=60)
+    assert not at.exception
+    assert at.session_state["active_page"] == "SIP planner"
+    assert float(at.session_state["sp_goal"]) == float(at.session_state["sim_goal"])
+
+    at.session_state["active_page"] = "Fund explorer"
+    at.run(timeout=60)
+    assert not at.exception
+    at.button(key="fe_reset_filters").click().run(timeout=60)
+    assert not at.exception

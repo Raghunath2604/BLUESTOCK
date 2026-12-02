@@ -506,7 +506,7 @@ def load_nav(
                 [
                     (
                         row.scheme_code,
-                        row.scheme_name,
+                        f"Scheme {row.scheme_code}" if "scheme_name" not in clean.columns or pd.isna(getattr(row, "scheme_name", None)) else row.scheme_name,
                         None if "category" not in clean.columns or pd.isna(getattr(row, "category", None)) else row.category,
                         None if "plan" not in clean.columns or pd.isna(getattr(row, "plan", None)) else row.plan,
                         None if "amc" not in clean.columns or pd.isna(getattr(row, "amc", None)) else row.amc,

@@ -43,6 +43,7 @@ bluestock-project/
 ├── tests/                 # Automated tests mapping to T-01 through T-14
 ├── docs/                  # Project technical specification (Bluestock_Project_Documentation.pdf)
 ├── Dockerfile             # Production container image with Streamlit healthcheck
+├── docker-compose.yml     # Single-command service stack with persistent volumes
 └── .github/workflows/ci.yml
 ```
 
@@ -88,9 +89,13 @@ python scripts/run_pipeline.py 36 --mlflow
 streamlit run app/streamlit_app.py
 ```
 
-### 3. Docker Container
+### 3. Docker & Docker Compose
 
 ```bash
+# Recommended one-command stack (builds image and mounts data/, models/, mlruns/, logs/)
+docker compose up -d --build
+
+# Or run directly with Docker CLI:
 docker build -t bluestock .
 docker run -p 8501:8501 -v "$(pwd)/data:/app/data" -v "$(pwd)/models:/app/models" bluestock
 ```
@@ -177,7 +182,7 @@ All analytical screens avoid direct SQL, share constraints/selections via `st.se
 # Lint (0 errors)
 ruff check .
 
-# Full test suite (23 tests covering T-01 through T-14, ingestion rules, model gates, optimisation, simulation, UI & PDF)
+# Full test suite (24 tests covering T-01 through T-14, ingestion rules, model gates, optimisation, simulation, UI workflows & PDF)
 pytest -v
 
 # Nightly scheduled AMFI ingestion + live benchmarks + all-horizon auto-scoring with champions

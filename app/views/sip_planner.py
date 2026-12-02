@@ -31,9 +31,11 @@ def render(cfg, status: dict) -> None:
 
     with left_col, st.container(border=True):
             st.markdown("<div class='bs-panel-title'>Your goal</div>", unsafe_allow_html=True)
-            goal = float(st.number_input("Target amount (₹)", 100000, 500000000, 20000000, step=100000, key="sp_goal"))
+            ss.setdefault("sp_goal", 20000000)
+            ss.setdefault("sp_years", 15)
+            goal = float(st.number_input("Target amount (₹)", min_value=100000, max_value=500000000, step=100000, key="sp_goal"))
             st.caption(f"₹{format_indian_int(goal)}")
-            years = int(st.slider("Years to invest", 1, 30, 15, format="%d years", key="sp_years"))
+            years = int(st.slider("Years to invest", min_value=1, max_value=30, format="%d years", key="sp_years"))
             ret_opt = st.segmented_control(
                 "Expected return a year",
                 ["Cautious 9%", "Model 12%", "Bold 14%"],
