@@ -23,8 +23,9 @@ def run_nightly(
     model_path: str | None = None,
     auto_score: bool = False,
     all_horizons: bool = False,
+    fetch_benchmarks: bool = False,
 ) -> dict:
-    """Ingest daily NAV file with Q1-Q11 rules, record audit run, and optionally score with champion(s)."""
+    """Ingest daily NAVs (and optional live benchmarks) with Q1-Q11 checks, and score with champion(s)."""
     cfg = load_config()
     con = db.connect(db_path or cfg.db_path)
     db.init_db(con)
@@ -44,6 +45,13 @@ def run_nightly(
 
         ingest_report = ingest.load_nav(con, raw_df, source=source_path.name, require_master=bool(master_codes))
         _logger.info("Nightly ingestion completed: %s", ingest_report)
+
+        bm_report = {"read": 0, "added": 0}
+        if fetch_benchmarks:
+            bm_df = ingest.fetch_yahoo_benchmarks(range_period="1mo")
+            if not bm_df.empty:
+                bm_report = ingest.load_benchmarks(con, bm_df, source="yahoo_nse")
+                _logger.info("Benchmark incremental refresh: %s", bm_report)
 
         target_horizons = list(cfg.horizons_months) if all_horizons else [horizon]
         targets: list[tuple[int, str, str]] = []
@@ -71,7 +79,7 @@ def run_nightly(
                     scores = predict.score_funds(model, latest, h, ver)
                     scored += predict.save_predictions(con, scores)
 
-        return {"status": "ok", "ingest": ingest_report, "scored": scored}
+        return {"status": "ok", "ingest": ingest_report, "benchmarks": bm_report, "scored": scored}
     except Exception as exc:
         _logger.exception("Nightly job failed")
         with con:
@@ -93,5 +101,20 @@ if __name__ == "__main__":
     parser.add_argument("--model-path", default=None, help="Optional champion model path")
     parser.add_argument("--auto-score", action="store_true", help="Use registered local champion model automatically")
     parser.add_argument("--all-horizons", action="store_true", help="Score all configured horizons with promoted champions")
+    parser.add_argument("--fetch-benchmarks", action="store_true", help="Refresh recent benchmark index closes alongside NAVs")
     args = parser.parse_args()
-    print(json.dumps(run_nightly(args.db, args.nav_file, args.fetch_live, args.horizon, args.model_path, args.auto_score, args.all_horizons), indent=2))
+    print(
+        json.dumps(
+            run_nightly(
+                args.db,
+                args.nav_file,
+                args.fetch_live,
+                args.horizon,
+                args.model_path,
+                args.auto_score,
+                args.all_horizons,
+                args.fetch_benchmarks,
+            ),
+            indent=2,
+        )
+    )

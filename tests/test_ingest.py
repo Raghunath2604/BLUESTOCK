@@ -151,6 +151,11 @@ def test_unordered_dates_and_nightly_rollback(tmp_path):
         sip_df = ingest.read_sip_bytes(csv_bytes)
         sip_res = ingest.load_sip(c3, sip_df, source="upload_test", today="2026-12-01")
         assert sip_res["added"] == 2 and sip_res["flagged"] == 1
+
+        nav_csv = b"scheme_code,scheme_name,nav,nav_date\n1001,Fund A,106.25,2026-11-26\n"
+        nav_up = ingest.read_nav_bytes(nav_csv, filename="nav_upload.csv")
+        nav_up_res = ingest.load_nav(c3, nav_up, source="nav_upload.csv", today="2026-12-01", require_master=True)
+        assert nav_up_res["added"] == 1
     finally:
         c3.close()
 

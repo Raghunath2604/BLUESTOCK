@@ -206,7 +206,7 @@ def render(cfg, status: dict) -> None:
             """
             st.markdown(wc_html, unsafe_allow_html=True)
             pname = st.text_input("Portfolio name", value="Bluestock growth mix", label_visibility="collapsed", key="opt_pname")
-            b1, b2 = st.columns(2)
+            b1, b2, b3 = st.columns([1.2, 1.1, 1.0])
             with b1:
                 if st.button("Simulate this mix", type="primary", key="opt_sim", width="stretch"):
                     state.go_to("Simulator")
@@ -227,5 +227,17 @@ def render(cfg, status: dict) -> None:
                             },
                         )
                         st.success(f"Saved '{clean_name}' (#{pid}).")
+            with b3:
+                csv_df = state.pd.DataFrame(
+                    [{"scheme_name": nm, "equal_weight_pct": round(we * 100, 2), "suggested_weight_pct": round(wo * 100, 2)} for nm, we, wo in rows]
+                )
+                st.download_button(
+                    "Export CSV",
+                    data=csv_df.to_csv(index=False).encode("utf-8"),
+                    file_name="bluestock_suggested_mix.csv",
+                    mime="text/csv",
+                    key="opt_csv_dl",
+                    width="stretch",
+                )
 
     render_disclosure_footer(status.get("is_synthetic_funds", False), status.get("has_synthetic_sips", True))

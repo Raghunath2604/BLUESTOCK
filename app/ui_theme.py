@@ -146,21 +146,37 @@ def inject_theme_css() -> None:
       color: var(--bs-ink) !important;
       font-family: 'Hanken Grotesk', -apple-system, BlinkMacSystemFont, sans-serif !important;
     }}
-    header[data-testid="stHeader"], div[data-testid="stToolbar"] {{
-      background: transparent !important;
-      height: 0 !important;
-      min-height: 0 !important;
-    }}
-    section[data-testid="stSidebar"] {{
-      background-color: var(--bs-sidebar) !important;
-      border-right: 1px solid var(--bs-rule) !important;
-    }}
     @media (min-width: 1101px) {{
+      header[data-testid="stHeader"], div[data-testid="stToolbar"] {{
+        background: transparent !important;
+        height: 0 !important;
+        min-height: 0 !important;
+      }}
+      .st-key-bs_mobile_topbar {{
+        display: none !important;
+      }}
       section[data-testid="stSidebar"] {{
         min-width: 236px !important;
         max-width: 236px !important;
         width: 236px !important;
       }}
+    }}
+    @media (max-width: 1100px) {{
+      header[data-testid="stHeader"] {{
+        background: var(--bs-paper) !important;
+        height: 2.75rem !important;
+        min-height: 2.75rem !important;
+      }}
+      div[data-testid="stToolbar"] {{
+        display: none !important;
+      }}
+      .block-container {{
+        padding: 16px 20px 24px 20px !important;
+      }}
+    }}
+    section[data-testid="stSidebar"] {{
+      background-color: var(--bs-sidebar) !important;
+      border-right: 1px solid var(--bs-rule) !important;
     }}
     section[data-testid="stSidebar"] > div {{
       padding: 12px 12px 10px 12px !important;
@@ -355,8 +371,31 @@ def inject_theme_css() -> None:
       color: var(--bs-muted);
     }}
     @media (max-width: 700px) {{
-      .block-container {{ padding: 14px 14px !important; }}
-      .bs-table {{ display: block; overflow-x: auto; white-space: nowrap; }}
+      .block-container {{
+        padding: 10px 12px 18px 12px !important;
+      }}
+      div[data-testid="stVerticalBlockBorderWrapper"] {{
+        padding: 14px 14px !important;
+      }}
+      div[data-testid="stHorizontalBlock"] {{
+        flex-direction: column !important;
+        gap: 12px !important;
+      }}
+      div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{
+        width: 100% !important;
+        min-width: 100% !important;
+        flex: 1 1 100% !important;
+      }}
+      .bs-page-title {{ font-size: 24px !important; }}
+      .bs-kpi-hero {{ font-size: 32px !important; }}
+      .bs-kpi-value {{ font-size: 22px !important; }}
+      .bs-table {{
+        display: block;
+        width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        white-space: nowrap;
+      }}
     }}
     </style>
     """

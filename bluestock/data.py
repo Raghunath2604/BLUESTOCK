@@ -276,3 +276,16 @@ def load_champion_meta(horizon_m: int = 36, store_dir: str | Path = "models") ->
     if not champ.exists():
         return None
     return json.loads(champ.read_text(encoding="utf-8"))
+
+
+def load_macro_sip_inflows(con: sqlite3.Connection) -> pd.DataFrame:
+    """Load monthly AMFI industry-wide SIP inflow statistics ordered newest first."""
+    return pd.read_sql(
+        """
+        SELECT month, sip_inflow_crore, active_sip_accounts_crore,
+               new_sip_accounts_lakh, sip_aum_lakh_crore, yoy_growth_pct
+        FROM macro_sip_inflows
+        ORDER BY month DESC
+        """,
+        con,
+    )

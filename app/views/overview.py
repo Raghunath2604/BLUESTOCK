@@ -134,16 +134,35 @@ def render(cfg, status: dict) -> None:
     b_left, b_right = st.columns([1.45, 1.0], gap="medium")
 
     with b_left, st.container(border=True):
-            watch_row = preds.iloc[0] if not preds.empty else (screener.iloc[0] if not screener.empty else None)
-            if watch_row is not None and not nav.empty and int(watch_row["fund_id"]) in nav.columns:
-                fid = int(watch_row["fund_id"])
-                bm_name = str(watch_row.get("benchmark") or "NIFTY 500")
-                w_l, w_r = st.columns([3, 1])
+            watch_source = preds if not preds.empty else screener
+            if not watch_source.empty and not nav.empty:
+                watch_opts = {
+                    f"{format_scheme_name(r['scheme_name'], plan=r.get('plan'), max_len=38, include_plan=True)}": int(r["fund_id"])
+                    for _, r in watch_source.head(25).iterrows()
+                    if int(r["fund_id"]) in nav.columns
+                }
+            else:
+                watch_opts = {}
+
+            if watch_opts:
+                lbl_list = list(watch_opts.keys())
+                id_to_wlbl = {v: k for k, v in watch_opts.items()}
+                cur_wid = ss.get("ov_watch_fid")
+                if cur_wid not in id_to_wlbl:
+                    cur_wid = watch_opts[lbl_list[0]]
+                w_l, w_r, w_btn = st.columns([2.2, 1.5, 0.9])
                 with w_l:
-                    watch_lbl = format_scheme_name(watch_row["scheme_name"], max_len=40)
-                    st.markdown(f"<div class='bs-panel-title'>Watchlist: {esc(watch_lbl)} against its benchmark</div>", unsafe_allow_html=True)
+                    sel_wlbl = st.selectbox("Watchlist scheme", lbl_list, index=lbl_list.index(id_to_wlbl[cur_wid]), label_visibility="collapsed", key="ov_watch_sel")
+                    fid = watch_opts[sel_wlbl]
+                    ss["ov_watch_fid"] = fid
                 with w_r:
-                    st.markdown(f"<div style='text-align:right;font-size:12px;color:{TOKENS['muted']};'>Rebased to 100</div>", unsafe_allow_html=True)
+                    st.markdown(f"<div style='text-align:right;font-size:12px;color:{TOKENS['muted']};padding-top:8px;'>Rebased to 100 · 1y</div>", unsafe_allow_html=True)
+                with w_btn:
+                    if st.button("Detail", key="ov_watch_detail", width="stretch"):
+                        ss["selected_fund_id"] = fid
+                        state.go_to("Fund detail")
+                watch_row = watch_source[watch_source["fund_id"] == fid].iloc[0]
+                bm_name = str(watch_row.get("benchmark") or "NIFTY 500")
                 f_ser = nav[fid].dropna().tail(252)
                 b_ser = bm[bm_name].dropna() if not bm.empty and bm_name in bm.columns else None
                 st.plotly_chart(plot_rebased_comparison(f_ser, b_ser, str(watch_row["scheme_name"]), bm_name, height=205), width="stretch", config={"displayModeBar": False}, key="ov_watch_chart")

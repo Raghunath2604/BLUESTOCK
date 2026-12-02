@@ -27,14 +27,7 @@ AMFI_MASTER_URL = "https://portal.amfiindia.com/DownloadSchemeData_Po.aspx?mf=0"
 AAUM_URL = "https://raw.githubusercontent.com/InertExpert2911/Mutual-Fund-Data/main/mutual_fund_data.csv"
 TER_URL = "https://raw.githubusercontent.com/captn3m0/india-mutual-fund-ter-tracker/main/data.csv"
 
-BENCHMARK_SYMBOLS = {
-    "NIFTY 50": "%5ENSEI",
-    "NIFTY 100": "%5ECNX100",
-    "NIFTY 500": "%5ECRSLDX",
-    "NIFTY NEXT 50": "%5ENSMIDCP",
-    "NIFTY MIDCAP 150": "NIFTYMIDCAP150.NS",
-}
-
+BENCHMARK_SYMBOLS = ingest.BENCHMARK_SYMBOLS
 DEFAULT_MACRO_SIP_CSV = RAW_DIR / "monthly_sip_inflows.csv"
 
 
@@ -125,29 +118,7 @@ def _fetch_benchmarks(force: bool = False) -> pd.DataFrame:
     cache_csv = RAW_DIR / "benchmarks_real.csv"
     if cache_csv.exists() and not force:
         return pd.read_csv(cache_csv)
-
-    frames = []
-    for name, sym in BENCHMARK_SYMBOLS.items():
-        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?range=15y&interval=1d"
-        try:
-            req = urllib.request.Request(url, headers=_HEADERS)
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                data = json.loads(resp.read().decode("utf-8"))["chart"]["result"][0]
-            ts = data["timestamp"]
-            closes = data["indicators"]["quote"][0]["close"]
-            sub = pd.DataFrame(
-                {
-                    "benchmark_name": name,
-                    "nav_date": pd.to_datetime(ts, unit="s", utc=True).tz_localize(None).strftime("%Y-%m-%d"),
-                    "close_value": closes,
-                }
-            ).dropna()
-            sub = sub.drop_duplicates(["benchmark_name", "nav_date"], keep="last")
-            frames.append(sub)
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, KeyError, IndexError, ValueError) as exc:
-            _logger.warning("Benchmark fetch failed for %s: %s", name, exc)
-
-    out = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=["benchmark_name", "nav_date", "close_value"])
+    out = ingest.fetch_yahoo_benchmarks(range_period="15y", timeout=20)
     out.to_csv(cache_csv, index=False)
     return out
 

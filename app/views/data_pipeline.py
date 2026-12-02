@@ -84,11 +84,28 @@ def render(cfg, status: dict) -> None:
             st.markdown("".join(stbl), unsafe_allow_html=True)
 
         if not flags.empty or not rejects.empty:
-            with st.expander("Inspect quarantined rejects and quality flags"):
+            with st.expander("Inspect or export quarantined rejects and quality flags"):
+                exp_l, exp_r = st.columns(2)
                 if not rejects.empty:
+                    with exp_l:
+                        st.download_button(
+                            "Download rejects CSV",
+                            data=rejects.to_csv(index=False).encode("utf-8"),
+                            file_name="bluestock_rejects.csv",
+                            mime="text/csv",
+                            key="dp_dl_rejects",
+                        )
                     st.caption("Recent rejected rows (`rejects` table)")
                     st.dataframe(rejects.head(20), hide_index=True, width="stretch")
                 if not flags.empty:
+                    with exp_r:
+                        st.download_button(
+                            "Download quality flags CSV",
+                            data=flags.to_csv(index=False).encode("utf-8"),
+                            file_name="bluestock_quality_flags.csv",
+                            mime="text/csv",
+                            key="dp_dl_flags",
+                        )
                     st.caption("Recent quality flags (`quality_flags` table)")
                     st.dataframe(flags.head(20), hide_index=True, width="stretch")
 
@@ -115,24 +132,51 @@ def render(cfg, status: dict) -> None:
             ctbl.append("</table>")
             st.markdown("".join(ctbl), unsafe_allow_html=True)
 
-    with st.expander("Run live AMFI refresh or import SIP CSV"):
-        op_l, op_r = st.columns(2, gap="medium")
-        with op_l:
-            if st.button("Fetch latest AMFI NAVs", type="primary", key="dp_fetch_live"):
+    with st.container(border=True):
+        st.markdown("<div class='bs-panel-title'>Live refresh & CSV imports</div>", unsafe_allow_html=True)
+        st.markdown("<div class='bs-panel-sub'>Fetch today's AMFI NAVAll.txt and NSE/Yahoo benchmarks, score all 4 horizons, or upload real NAV/SIP files.</div>", unsafe_allow_html=True)
+        op1, op2, op3 = st.columns(3, gap="medium")
+        with op1:
+            if st.button("Fetch live AMFI NAVs & benchmarks", type="primary", key="dp_fetch_live", width="stretch"):
                 try:
-                    out = state.trigger_live_nav_refresh(cfg.db_path)
-                    st.success(f"AMFI refresh complete: {out['ingest']['added']} NAV rows added, {out['scored']} predictions updated.")
+                    with st.spinner("Downloading live AMFI NAVAll.txt, benchmarks, and scoring all horizons..."):
+                        out = state.trigger_live_nav_refresh(cfg.db_path)
+                    st.success(
+                        f"Live refresh complete: +{out['ingest']['added']} NAV rows, "
+                        f"+{out.get('benchmarks', {}).get('added', 0)} benchmark rows, {out['scored']} predictions updated."
+                    )
                     st.rerun()
                 except Exception as exc:  # noqa: BLE001
                     st.error(f"Live AMFI refresh failed: {exc}")
-        with op_r:
-            up_file = st.file_uploader("Upload real SIP CSV (scheme_code, sip_date, amount, nav_at_buy, units)", type=["csv"], key="dp_sip_upload")
-            if up_file is not None and st.button("Import SIP CSV", key="dp_sip_import_btn"):
+        with op2:
+            nav_file = st.file_uploader("Upload AMFI TXT or NAV CSV", type=["txt", "csv"], key="dp_nav_upload")
+            if nav_file is not None and st.button("Import NAV file", key="dp_nav_import_btn", width="stretch"):
+                try:
+                    res = state.ingest_nav_upload(cfg.db_path, nav_file.getvalue(), filename=nav_file.name)
+                    st.success(f"Imported {res['added']} NAV rows (rejected: {res['rejected']}, flags: {res['flagged']}).")
+                    st.rerun()
+                except Exception as exc:  # noqa: BLE001
+                    st.error(f"NAV import failed: {exc}")
+        with op3:
+            up_file = st.file_uploader("Upload real SIP CSV (scheme_code, sip_date, amount, nav, units)", type=["csv"], key="dp_sip_upload")
+            if up_file is not None and st.button("Import SIP CSV", key="dp_sip_import_btn", width="stretch"):
                 try:
                     res = state.ingest_sip_upload(cfg.db_path, up_file.getvalue(), source_name=up_file.name)
                     st.success(f"Imported {res['added']} SIP rows (rejected: {res['rejected']}, Q11 flags: {res['flagged']}).")
                     st.rerun()
                 except Exception as exc:  # noqa: BLE001
                     st.error(f"SIP CSV import failed: {exc}")
+
+    macro_df = state.get_macro_sip_df(cfg.db_path, state.get_data_version(cfg.db_path))
+    if not macro_df.empty:
+        latest_m = macro_df.iloc[0]
+        with st.container(border=True):
+            st.markdown("<div class='bs-panel-title'>AMFI industry SIP inflow context</div>", unsafe_allow_html=True)
+            st.markdown(
+                f"<div style='font-size:12.5px;color:{TOKENS['muted']};margin-top:4px;'>"
+                f"Latest recorded month (<b>{esc(latest_m['month'])}</b>): ₹{float(latest_m['sip_inflow_crore']):,.0f} crore monthly inflow · "
+                f"{float(latest_m['active_sip_accounts_crore']):.2f} crore active SIP accounts · {len(macro_df)} months stored in <code>macro_sip_inflows</code>.</div>",
+                unsafe_allow_html=True,
+            )
 
     render_disclosure_footer(status.get("is_synthetic_funds", False), status.get("has_synthetic_sips", True))

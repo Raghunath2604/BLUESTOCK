@@ -89,6 +89,10 @@ def _render_sidebar(active_page: str, status: dict) -> None:
         )
 
 
+def _on_mobile_nav() -> None:
+    st.session_state["active_page"] = st.session_state["bs_mobile_nav_sel"]
+
+
 def main() -> None:
     """Run the 12-screen Bluestock Streamlit application."""
     inject_theme_css()
@@ -103,6 +107,16 @@ def main() -> None:
         active_page = "Overview"
 
     _render_sidebar(active_page, status)
+    with st.container(key="bs_mobile_topbar"):
+        if st.session_state.get("bs_mobile_nav_sel") != active_page:
+            st.session_state["bs_mobile_nav_sel"] = active_page
+        st.selectbox(
+            "Navigate screen",
+            list(VIEW_REGISTRY.keys()),
+            key="bs_mobile_nav_sel",
+            on_change=_on_mobile_nav,
+            label_visibility="collapsed",
+        )
     render_stale_banner(status.get("days_stale"), status.get("max_nav_date"))
     VIEW_REGISTRY[active_page](cfg, status)
 

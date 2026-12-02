@@ -141,6 +141,15 @@ def get_sip_records(db_path: str, version: str, fund_id: int | None = None) -> p
 
 
 @st.cache_data(show_spinner=False)
+def get_macro_sip_df(db_path: str, version: str) -> pd.DataFrame:
+    con = db.connect(db_path)
+    try:
+        return data.load_macro_sip_inflows(con)
+    finally:
+        con.close()
+
+
+@st.cache_data(show_spinner=False)
 def get_saved_portfolios(db_path: str, version: str) -> pd.DataFrame:
     con = db.connect(db_path)
     try:
@@ -293,10 +302,28 @@ def get_cached_simulation(
 
 
 def trigger_live_nav_refresh(db_path: str, horizon: int = 36) -> dict[str, Any]:
-    """Delegate live AMFI NAV fetch and incremental ingestion to nightly_job."""
+    """Delegate live AMFI NAV fetch, incremental benchmarks, and all-horizon scoring to nightly_job."""
     from scripts.nightly_job import run_nightly
 
-    return run_nightly(db_path=db_path, fetch_live=True, horizon=horizon, auto_score=True)
+    return run_nightly(
+        db_path=db_path,
+        fetch_live=True,
+        horizon=horizon,
+        auto_score=True,
+        all_horizons=True,
+        fetch_benchmarks=True,
+    )
+
+
+def ingest_nav_upload(db_path: str, raw_bytes: bytes, filename: str = "nav_upload.csv", require_master: bool = True) -> dict[str, Any]:
+    """Read, validate (Q1-Q9), and ingest an uploaded AMFI TXT or NAV CSV file."""
+    df = ingest.read_nav_bytes(raw_bytes, filename=filename)
+    con = db.connect(db_path)
+    try:
+        db.init_db(con)
+        return ingest.load_nav(con, df, source=filename, require_master=require_master)
+    finally:
+        con.close()
 
 
 def ingest_sip_upload(db_path: str, csv_bytes: bytes, source_name: str = "sip_upload") -> dict[str, Any]:

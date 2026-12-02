@@ -31,6 +31,36 @@ def render(cfg, status: dict) -> None:
 
     screener = state.get_screener_df(cfg.db_path, ver, 36)
     nav = state.get_nav_matrix(cfg.db_path, ver)
+    saved_df = state.get_saved_portfolios(cfg.db_path, state.get_portfolio_version(cfg.db_path))
+    if not saved_df.empty:
+        with st.container(border=True):
+            sl, sm, sr = st.columns([1.4, 2.5, 1.0])
+            with sl:
+                st.markdown("<div style='font-size:13px;font-weight:600;padding-top:6px;'>Saved portfolios</div>", unsafe_allow_html=True)
+            s_opts = {f"{r['name']} ({int(r['n_funds'])} funds) #{int(r['portfolio_id'])}": int(r["portfolio_id"]) for _, r in saved_df.iterrows()}
+            with sm:
+                chosen_s = st.selectbox("Reload saved portfolio", list(s_opts.keys()), label_visibility="collapsed", key="pb_saved_sel")
+            with sr:
+                if st.button("Load mix", key="pb_load_saved", width="stretch"):
+                    loaded = state.load_portfolio_for_ui(cfg.db_path, s_opts[chosen_s])
+                    wdf = loaded["weights_df"]
+                    ss["portfolio_fund_ids"] = [int(x) for x in wdf["fund_id"].tolist()]
+                    p = loaded.get("params") or {}
+                    if "w_max" in p:
+                        ss["builder_w_max"] = float(p["w_max"])
+                    if "w_min" in p:
+                        ss["builder_w_min"] = float(p["w_min"])
+                    if "lookback_y" in p:
+                        ss["builder_lookback_y"] = int(p["lookback_y"])
+                    if "cov_method" in p:
+                        ss["builder_cov_method"] = str(p["cov_method"])
+                    if "rf" in p:
+                        ss["risk_free_rate"] = float(p["rf"])
+                    for wk in ("pb_wmax", "pb_wmin", "pb_tgt", "pb_rf", "pb_lb_ctrl", "pb_cov_sel", "pb_obj"):
+                        ss.pop(wk, None)
+                    ss.pop("last_optimisation", None)
+                    st.rerun()
+
     fids = list(ss.get("portfolio_fund_ids", []))
 
     left_col, right_col = st.columns([1.45, 1.0], gap="medium")

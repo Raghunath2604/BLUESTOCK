@@ -111,5 +111,10 @@ def test_data_access_and_metrics_core(tmp_path):
         assert len(scr) == 2
         st_info = data.load_pipeline_status(con)
         assert st_info["counts"]["Fund details"] == 2
+        assert ingest.load_macro_sip_inflows(
+            con,
+            pd.DataFrame([{"month": "2026-11", "sip_inflow_crore": 25000.0, "active_sip_accounts_crore": 9.8, "new_sip_accounts_lakh": 60.0, "sip_aum_lakh_crore": 13.5, "yoy_growth_pct": 42.0}]),
+        ) == 1
+        assert len(data.load_macro_sip_inflows(con)) == 1
     finally:
         con.close()

@@ -49,6 +49,10 @@ def render(cfg, status: dict) -> None:
             track_opt = st.selectbox("Minimum track record", ["All", "1 year", "3 years", "5 years", "10 years"], index=2, key="fe_track")
             default_plan = "Direct" if ss.get("direct_first", True) else "All"
             sel_plan = st.segmented_control("Plan", ["All", "Direct", "Regular"], default=default_plan, key="fe_plan") or "All"
+            if st.button("Reset filters", key="fe_reset_filters", width="stretch"):
+                for fk in ("fe_cat", "fe_amc", "fe_er", "fe_aum", "fe_track", "fe_plan"):
+                    ss.pop(fk, None)
+                st.rerun()
 
     # Apply filters immediately
     filtered = df.copy()
@@ -95,6 +99,9 @@ def render(cfg, status: dict) -> None:
                     hide_index=True,
                     width="stretch",
                 )
+                if st.button("Use compared schemes in Portfolio builder", type="primary", key="fe_cmp_to_pb"):
+                    ss["portfolio_fund_ids"] = [int(x) for x in cmp_df["fund_id"].tolist()][:8]
+                    state.go_to("Portfolio builder")
 
             row_limit_lbl = ss.get("fe_rows_limit", "15")
             row_limit = len(filtered) if row_limit_lbl == "All" else int(row_limit_lbl)

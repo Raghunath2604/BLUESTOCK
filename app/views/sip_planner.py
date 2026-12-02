@@ -136,6 +136,7 @@ def render(cfg, status: dict) -> None:
                 if st.button("Open Simulator", key="sp_to_sim", width="stretch"):
                     ss["sim_sip"] = float(round(req_step, -2))
                     ss["sim_goal"] = float(goal)
+                    ss["sim_months"] = int(years) * 12
                     state.go_to("Simulator")
 
     render_disclosure_footer(status.get("is_synthetic_funds", False), status.get("has_synthetic_sips", True))

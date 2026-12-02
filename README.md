@@ -180,8 +180,8 @@ ruff check .
 # Full test suite (23 tests covering T-01 through T-14, ingestion rules, model gates, optimisation, simulation, UI & PDF)
 pytest -v
 
-# Nightly scheduled AMFI ingestion + auto-scoring with champion model
-python scripts/nightly_job.py --fetch-live --horizon 36 --auto-score
+# Nightly scheduled AMFI ingestion + live benchmarks + all-horizon auto-scoring with champions
+python scripts/nightly_job.py --fetch-live --fetch-benchmarks --all-horizons --auto-score
 
 # Inspect MLflow runs and model registry locally
 mlflow ui --backend-store-uri sqlite:///data/mlflow.db

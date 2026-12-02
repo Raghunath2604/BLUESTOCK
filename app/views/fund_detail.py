@@ -25,7 +25,8 @@ def render(cfg, status: dict) -> None:
     ss = st.session_state
     ver = state.get_market_version(cfg.db_path)
     sip_ver = state.get_sip_version(cfg.db_path)
-    screener = state.get_screener_df(cfg.db_path, ver, 36)
+    h_m = int(ss.get("picks_horizon", 36))
+    screener = state.get_screener_df(cfg.db_path, ver, h_m)
     if screener.empty:
         st.warning("No funds available yet.")
         render_disclosure_footer(status.get("is_synthetic_funds", False), status.get("has_synthetic_sips", True))
@@ -119,8 +120,9 @@ def render(cfg, status: dict) -> None:
                 st.markdown("".join(tbl), unsafe_allow_html=True)
 
     with right_col:
+        h_yr_lbl = {12: "1 year", 24: "2 years", 36: "3 years", 60: "5 years"}.get(h_m, f"{h_m} months")
         with st.container(border=True):
-            st.markdown("<div class='bs-kpi-label'>Chance of beating its category over 3 years</div>", unsafe_allow_html=True)
+            st.markdown(f"<div class='bs-kpi-label'>Chance of beating its category over {h_yr_lbl}</div>", unsafe_allow_html=True)
             if bool(row.get("short_history", False)) or pd.isna(row.get("prob_outperform")):
                 st.markdown(f"<div style='margin:8px 0;'>{chip_html('Under 3 years of history · Not scored', 'amber')}</div>", unsafe_allow_html=True)
                 st.markdown(
@@ -139,7 +141,7 @@ def render(cfg, status: dict) -> None:
 
         with st.container(border=True):
             st.markdown("<div class='bs-panel-title'>What moves this score</div>", unsafe_allow_html=True)
-            drivers = state.compute_fund_drivers_for_row(fid, 36, cfg.db_path, ver)
+            drivers = state.compute_fund_drivers_for_row(fid, h_m, cfg.db_path, ver)
             if not drivers:
                 st.markdown(f"<div style='font-size:12.5px;color:{TOKENS['muted']};'>Score breakdown unavailable (scheme not scored or model missing).</div>", unsafe_allow_html=True)
             else:

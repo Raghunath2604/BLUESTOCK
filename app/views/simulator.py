@@ -63,9 +63,9 @@ def render(cfg, status: dict) -> None:
                 goal_def = max(50_000, min(1_000_000_000, round(float(ss["sim_goal"]))))
                 ss["sim_goal"] = float(st.number_input("Goal amount (₹)", 50_000, 1_000_000_000, goal_def, step=100_000, key="sim_in_goal"))
             with c4:
-                yr_opts = [3, 5, 10, 15]
-                cur_y = int(ss["sim_months"]) // 12
-                yrs = st.selectbox("Years", yr_opts, index=yr_opts.index(cur_y) if cur_y in yr_opts else 1, key="sim_in_yrs")
+                cur_y = max(1, int(ss["sim_months"]) // 12)
+                yr_opts = sorted({3, 5, 10, 15, cur_y})
+                yrs = st.selectbox("Years", yr_opts, index=yr_opts.index(cur_y), key="sim_in_yrs")
                 ss["sim_months"] = yrs * 12
             with c5:
                 m_lbl = st.selectbox("Return model", ["Bootstrap (past months)", "Parametric (normal)"], index=0 if ss["sim_method"] == "bootstrap" else 1, key="sim_in_method")
@@ -198,5 +198,9 @@ def render(cfg, status: dict) -> None:
                 f"</table>",
                 unsafe_allow_html=True,
             )
+            if st.button("Adjust goal in SIP planner", key="sim_to_sip", width="stretch"):
+                ss["sp_goal"] = max(100_000, min(500_000_000, int(round(goal / 100_000) * 100_000)))
+                ss["sp_years"] = max(1, min(30, int(yrs)))
+                state.go_to("SIP planner")
 
     render_disclosure_footer(status.get("is_synthetic_funds", False), status.get("has_synthetic_sips", True))

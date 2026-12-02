@@ -1,10 +1,14 @@
 """Data ingestion, schema mapping, and data quality rules Q1 to Q11."""
 
 import datetime as dt
+import io
 import json
 import re
 import sqlite3
+import tempfile
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -758,3 +762,67 @@ def load_macro_sip_inflows(con: sqlite3.Connection, df: pd.DataFrame) -> int:
             rows,
         )
     return len(rows)
+
+
+BENCHMARK_SYMBOLS = {
+    "NIFTY 50": "%5ENSEI",
+    "NIFTY 100": "%5ECNX100",
+    "NIFTY 500": "%5ECRSLDX",
+    "NIFTY NEXT 50": "%5ENSMIDCP",
+    "NIFTY MIDCAP 150": "NIFTYMIDCAP150.NS",
+}
+
+
+def fetch_yahoo_benchmarks(range_period: str = "15y", timeout: int = 20) -> pd.DataFrame:
+    """Download daily Indian benchmark closes from Yahoo Finance chart API."""
+    frames = []
+    headers = {"User-Agent": "Mozilla/5.0"}
+    for name, sym in BENCHMARK_SYMBOLS.items():
+        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?range={range_period}&interval=1d"
+        try:
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))["chart"]["result"][0]
+            ts = data["timestamp"]
+            closes = data["indicators"]["quote"][0]["close"]
+            sub = pd.DataFrame(
+                {
+                    "benchmark_name": name,
+                    "nav_date": pd.to_datetime(ts, unit="s", utc=True).tz_localize(None).strftime("%Y-%m-%d"),
+                    "close_value": closes,
+                }
+            ).dropna()
+            sub = sub.drop_duplicates(["benchmark_name", "nav_date"], keep="last")
+            frames.append(sub)
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, KeyError, IndexError, ValueError) as exc:
+            _logger.warning("Benchmark fetch failed for %s: %s", name, exc)
+    if not frames:
+        return pd.DataFrame(columns=["benchmark_name", "nav_date", "close_value"])
+    return pd.concat(frames, ignore_index=True)
+
+
+def read_nav_bytes(raw_bytes: bytes, filename: str = "upload.csv") -> pd.DataFrame:
+    """Parse uploaded AMFI semicolon TXT or standard NAV CSV bytes into canonical NAV schema."""
+    text_head = raw_bytes[:512].decode("utf-8", errors="ignore")
+    if filename.lower().endswith(".txt") or ";" in text_head:
+        with tempfile.NamedTemporaryFile(suffix=".txt", delete=False) as tf:
+            tf.write(raw_bytes)
+            tmp_path = Path(tf.name)
+        try:
+            return read_amfi(tmp_path)
+        finally:
+            tmp_path.unlink(missing_ok=True)
+    raw = pd.read_csv(io.BytesIO(raw_bytes), dtype=str)
+    rename_map = {"amfi_code": "scheme_code", "Scheme Code": "scheme_code", "date": "nav_date", "Date": "nav_date", "Net Asset Value": "nav", "Scheme Name": "scheme_name"}
+    raw = raw.rename(columns={k: v for k, v in rename_map.items() if k in raw.columns})
+    required = {"scheme_code", "nav", "nav_date"}
+    missing = sorted(required - set(raw.columns))
+    if missing:
+        raise ValueError(f"NAV file missing required columns: {', '.join(missing)}")
+    if "scheme_name" not in raw.columns:
+        raw["scheme_name"] = raw["scheme_code"].astype(str)
+    raw["scheme_code"] = raw["scheme_code"].astype(str).str.strip()
+    raw["scheme_name"] = raw["scheme_name"].astype(str).str.strip()
+    raw["nav"] = pd.to_numeric(raw["nav"], errors="coerce")
+    raw["nav_date"] = _parse_dates(raw["nav_date"])
+    return raw.dropna(subset=["scheme_code", "nav", "nav_date"]).reset_index(drop=True)
