@@ -239,3 +239,16 @@ def test_interactive_cross_screen_workflows_and_saved_mix_roundtrip(tmp_path):
     assert not at.exception
     at.button(key="fe_reset_filters").click().run(timeout=60)
     assert not at.exception
+
+    at.session_state["active_page"] = "Model picks"
+    at.run(timeout=60)
+    assert not at.exception
+    if any(b.key == "mp_open_detail" for b in at.button):
+        at.button(key="mp_open_detail").click().run(timeout=60)
+        assert not at.exception
+        assert at.session_state["active_page"] == "Fund detail"
+        at.session_state["active_page"] = "Model picks"
+        at.run(timeout=60)
+    at.button(key="mp_to_health").click().run(timeout=60)
+    assert not at.exception
+    assert at.session_state["active_page"] == "Model health"

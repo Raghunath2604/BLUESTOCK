@@ -99,6 +99,17 @@ def render(cfg, status: dict) -> None:
                     )
                 tbl.append("</tbody></table>")
                 st.markdown("".join(tbl), unsafe_allow_html=True)
+                pick_map = {
+                    f"{int(r['rank'])}. {format_scheme_name(r['scheme_name'], plan=r.get('plan'), max_len=40, include_plan=True)}": int(r["fund_id"])
+                    for _, r in top_rows.iterrows()
+                }
+                d1, d2 = st.columns([2.2, 1.0])
+                with d1:
+                    chosen_pick = st.selectbox("Inspect scheme detail", list(pick_map.keys()), label_visibility="collapsed", key="mp_detail_sel")
+                with d2:
+                    if st.button("Open Fund detail", key="mp_open_detail", width="stretch"):
+                        ss["selected_fund_id"] = pick_map[chosen_pick]
+                        state.go_to("Fund detail")
 
     with right_col:
         with st.container(border=True):
@@ -125,6 +136,8 @@ def render(cfg, status: dict) -> None:
                 </div>
                 """
                 st.markdown(trust_html, unsafe_allow_html=True)
+            if st.button("Inspect test results in Model health", key="mp_to_health", width="stretch"):
+                state.go_to("Model health")
 
         with st.container(border=True):
             st.markdown("<div class='bs-panel-title'>Add to a portfolio</div>", unsafe_allow_html=True)

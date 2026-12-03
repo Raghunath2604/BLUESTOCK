@@ -124,7 +124,7 @@ All market ingestion flows are transactional (`INSERT OR IGNORE` / `ON CONFLICT 
 
 ### Data Provenance & Synthetic Labeling
 
-- **Market history (`scripts/fetch_real_data.py`):** Populated `166` real Indian equity/hybrid/index schemes across `10` categories, `653,828` historical NAV rows (`2006-04-02` to `2026-11-27`, `13` `Q1` rejects quarantined, `19` `Q4`/`Q6` quality flags logged), `16,691` daily benchmark rows (`NIFTY 50`, `NIFTY 100`, `NIFTY 500`, `NIFTY NEXT 50`, `NIFTY MIDCAP 150`), and `48` macro industry inflow months (`macro_sip_inflows`).
+- **Market history (`scripts/fetch_real_data.py` & `scripts/nightly_job.py`):** Populated `166` real Indian equity/hybrid/index schemes across `10` categories, `654,154` historical NAV rows (`2006-04-02` to `2026-12-02`, `13` `Q1` rejects quarantined, `19` `Q4`/`Q6` quality flags logged), and `16,711` daily benchmark rows (`NIFTY 50`, `NIFTY 100`, `NIFTY 500`, `NIFTY NEXT 50`, `NIFTY MIDCAP 150`, through `2026-12-03`). Optional monthly industry SIP context (`macro_sip_inflows`) can be imported via `--macro-sip-csv` / `ingest_csv.py --macro-sip`.
 - **SIP transactions (`sip_records`):** Public AMFI feeds do not contain personal investor transactions. Seeded sample SIP instalments (`1,440` rows computed against real historical NAVs) are explicitly flagged `is_synthetic = 1` in SQLite and clearly labeled in the UI and PDF exports. Import real investor ledgers via CLI or the **Data pipeline** uploader:
 
 ```bash
@@ -145,14 +145,14 @@ Actual measured walk-forward metrics from this repository's real AMFI/MFAPI run 
 
 | Horizon | RF Balanced Acc | ROC-AUC | Top-Decile Precision | Majority Baseline | Notes |
 |---|---|---|---|---|---|
-| `12m` | `0.555` | `0.574` | `0.618` | `0.506` | `logistic_regression` `0.566`, `rank_expense_ratio` `0.640` |
-| `24m` | `0.554` | `0.575` | `0.632` | `0.506` | — |
+| `12m` | `0.555` | `0.574` | `0.598` | `0.511` | `logistic_regression` `0.570`, `rank_expense_ratio` `0.602` |
+| `24m` | `0.554` | `0.575` | `0.632` | `0.506` | `logistic_regression` `0.566`, `rank_expense_ratio` `0.619` |
 | `36m` | `0.519` | `0.526` | `0.616` | `0.507` | Tuned challenger (`0.521` / `0.524` / `0.629`) rejected by `> 1 SE` promotion gate |
 | `60m` | `0.509` | `0.510` | `0.512` | `0.508` | Fewer independent historical folds |
 
 On the random-walk synthetic demo database (`scripts/make_demo_db.py`), measured walk-forward balanced accuracy is `0.545` (`ROC-AUC 0.539`) against the `0.545` majority baseline, confirming zero look-ahead leakage.
 
-### Measured Runtime Performance (`653,828`-row real DB)
+### Measured Runtime Performance (`653,828`-row baseline run; `41,334` current feature rows)
 
 | Operation | Measured Wall Time | Design Target |
 |---|---|---|
