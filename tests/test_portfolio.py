@@ -56,3 +56,73 @@ def test_portfolio_save_and_reload_roundtrip():
     assert loaded["params"]["w_max"] == 0.45
     assert loaded["weights_df"]["weight"].sum() == pytest.approx(1.0)
     assert len(optimise.list_portfolios(con)) == 1
+
+
+def test_risk_parity_category_caps_diversification_and_edge_guards():
+    # Diagonal covariance with distinct volatilities (5%, 10%, 20%, 40%)
+    vols = np.array([0.05, 0.10, 0.20, 0.40])
+    cov = np.diag(vols**2)
+    mu = np.array([0.08, 0.10, 0.12, 0.15])
+
+    w_iv, iv_info = optimise.optimise(mu, cov, objective="inverse_volatility", w_min=0.05, w_max=0.60)
+    assert iv_info["solved"] is True
+    assert w_iv[0] > w_iv[1] > w_iv[2] > w_iv[3]
+
+    w_rp, rp_info = optimise.optimise(mu, cov, objective="risk_parity", w_min=0.05, w_max=0.60)
+    assert rp_info["solved"] is True
+    div_rp = optimise.diversification_analysis(w_rp, cov, categories=["Debt", "Hybrid", "Large", "Small"])
+    rc = np.asarray(div_rp["risk_contributions"])
+    assert rc.sum() == pytest.approx(1.0, abs=1e-6)
+    assert div_rp["diversification_ratio"] >= 1.0 - 1e-6
+    # Unconstrained ERC equalises risk contributions toward 0.25 each
+    w_rp_free, _ = optimise.optimise(mu, cov, objective="risk_parity", w_min=0.01, w_max=0.95)
+    div_free = optimise.diversification_analysis(w_rp_free, cov)
+    assert np.allclose(div_free["risk_contributions"], 0.25, atol=0.01)
+
+    # Category cap enforcement & infeasibility error
+    cats = ["Large Cap", "Large Cap", "Mid Cap", "Mid Cap"]
+    w_capped, cap_info = optimise.optimise(
+        mu,
+        cov,
+        objective="max_sharpe",
+        w_min=0.05,
+        w_max=0.45,
+        categories=cats,
+        max_category_weight=0.55,
+    )
+    assert cap_info["solved"] is True
+    div_cap = optimise.diversification_analysis(w_capped, cov, categories=cats)
+    assert div_cap["category_weights"]["Large Cap"] <= 0.55 + 1e-5
+    assert div_cap["category_weights"]["Mid Cap"] <= 0.55 + 1e-5
+    assert div_cap["effective_n"] == pytest.approx(1.0 / div_cap["hhi"], rel=1e-3)
+
+    with pytest.raises(ValueError, match="Category cap"):
+        optimise.optimise(mu, cov, w_min=0.05, w_max=0.45, categories=cats, max_category_weight=0.40)
+
+    # Turnover, cost, benchmark comparison & assumptions note
+    costs = optimise.turnover_and_cost_analysis(
+        target_weights=np.array([0.40, 0.30, 0.20, 0.10]),
+        current_weights=np.array([0.25, 0.25, 0.25, 0.25]),
+        expense_ratios=[0.5, 0.7, 1.0, 1.5],
+        exit_loads=[1.0, 1.0, 1.0, 1.0],
+    )
+    assert costs["one_way_turnover"] == pytest.approx(0.20, abs=1e-4)
+    assert costs["estimated_exit_load_pct"] == pytest.approx(0.20, abs=1e-3)
+    assert costs["ter_delta_pct"] < 0.0
+
+    rng = np.random.default_rng(19)
+    bm_r = rng.normal(0.009, 0.035, 36)
+    p_r = 0.9 * bm_r + rng.normal(0.001, 0.01, 36)
+    bm_cmp = optimise.benchmark_comparison(bm_r, p_r, rf=0.065)
+    assert bm_cmp is not None and bm_cmp["corr"] > 0.7 and bm_cmp["beta"] > 0.5
+    notes = optimise.covariance_assumptions_note(n_obs=24, n_funds=4, cov_method="ledoit_wolf")
+    assert notes["obs_per_fund"] == 6.0 and len(notes["limitations"]) >= 3
+
+    # Invalid return matrix / shape / weight order guards
+    with pytest.raises(ValueError):
+        optimise.estimate_inputs(np.array([0.01, 0.02]))
+    with pytest.raises(ValueError):
+        optimise.optimise(mu, cov[:3, :3])
+    with pytest.raises(ValueError):
+        optimise.optimise(mu, cov, w_min=0.50, w_max=0.20)
+

@@ -17,6 +17,8 @@ OBJECTIVE_MAP = {
     "Best return for the risk": "max_sharpe",
     "Lowest risk": "min_variance",
     "Target return": "target_return",
+    "Risk parity (ERC)": "risk_parity",
+    "Inverse volatility": "inverse_volatility",
 }
 
 
@@ -152,30 +154,120 @@ def run_optimise_for_selection(
     shrink_mu: float,
     objective: str = "max_sharpe",
     target: float | None = None,
+    max_category_weight: float | None = None,
 ) -> dict[str, Any]:
-    """Run shrinkage input estimation, constrained SLSQP, equal-weight comparison, and frontier."""
+    """Run shrinkage estimation, constrained optimisation, risk parity, diversification, and benchmark comparison."""
     nav = get_nav_matrix(db_path, version)
     R_df = data.monthly_returns(nav, fund_ids).tail(lookback_y * 12).dropna()
     if len(R_df) < 6:
         raise ValueError("Selected funds have fewer than 6 overlapping monthly return observations.")
     R = R_df.values
+    ordered_fids = [int(c) for c in R_df.columns]
+
+    screener = get_screener_df(db_path, version, 36)
+    meta_idx = screener.set_index("fund_id") if not screener.empty else pd.DataFrame()
+    categories = [str(meta_idx.at[fid, "category"] or "Uncategorised") if fid in meta_idx.index else "Uncategorised" for fid in ordered_fids]
+    exp_ratios = [float(meta_idx.at[fid, "expense_ratio"]) if fid in meta_idx.index and pd.notna(meta_idx.at[fid, "expense_ratio"]) else 0.0 for fid in ordered_fids]
+    exit_loads = [float(meta_idx.at[fid, "exit_load_pct"]) if fid in meta_idx.index and "exit_load_pct" in meta_idx.columns and pd.notna(meta_idx.at[fid, "exit_load_pct"]) else 0.0 for fid in ordered_fids]
+
+    cat_cap = float(max_category_weight) if max_category_weight is not None and float(max_category_weight) < 0.999 else None
+
     mu, cov = optimise.estimate_inputs(R, shrink_mu=shrink_mu, cov_method=cov_method)
-    w, info = optimise.optimise(mu, cov, objective=objective, rf=rf, w_min=w_min, w_max=w_max, target=target)
+    w, info = optimise.optimise(
+        mu,
+        cov,
+        objective=objective,
+        rf=rf,
+        w_min=w_min,
+        w_max=w_max,
+        target=target,
+        categories=categories,
+        max_category_weight=cat_cap,
+    )
     w_eq, _eq_info = optimise.equal_weight_stats(mu, cov, rf=rf)
-    min_w, min_info = optimise.optimise(mu, cov, objective="min_variance", rf=rf, w_min=w_min, w_max=w_max)
+    min_w, min_info = optimise.optimise(
+        mu,
+        cov,
+        objective="min_variance",
+        rf=rf,
+        w_min=w_min,
+        w_max=w_max,
+        categories=categories,
+        max_category_weight=cat_cap,
+    )
+    rp_w, rp_info = optimise.optimise(
+        mu,
+        cov,
+        objective="risk_parity",
+        rf=rf,
+        w_min=w_min,
+        w_max=w_max,
+        categories=categories,
+        max_category_weight=cat_cap,
+    )
     port_m = optimise.portfolio_metrics(w, R, mu, cov, rf=rf)
     eq_m = optimise.portfolio_metrics(w_eq, R, mu, cov, rf=rf)
-    frontier = optimise.efficient_frontier(mu, cov, rf=rf, w_min=w_min, w_max=w_max, n_points=24)
-    cloud = optimise.sample_random_portfolios(mu, cov, rf=rf, w_min=w_min, w_max=w_max, n_samples=350)
+    min_m = optimise.portfolio_metrics(min_w, R, mu, cov, rf=rf)
+    rp_m = optimise.portfolio_metrics(rp_w, R, mu, cov, rf=rf)
+
+    div_opt = optimise.diversification_analysis(w, cov, categories=categories)
+    div_eq = optimise.diversification_analysis(w_eq, cov, categories=categories)
+    div_rp = optimise.diversification_analysis(rp_w, cov, categories=categories)
+    cost_info = optimise.turnover_and_cost_analysis(w, current_weights=w_eq, expense_ratios=exp_ratios, exit_loads=exit_loads)
+
+    bm_df = get_benchmark_matrix(db_path, version)
+    bm_comp = None
+    bm_label = "NIFTY 500"
+    if not bm_df.empty:
+        bm_col = "NIFTY 500" if "NIFTY 500" in bm_df.columns else bm_df.columns[0]
+        bm_label = str(bm_col)
+        b_s = bm_df[bm_col].dropna()
+        b_me = b_s.groupby(b_s.index.to_period("M")).tail(1).pct_change().dropna()
+        b_me.index = b_me.index.to_period("M")
+        p_ser = pd.Series(R @ w, index=R_df.index.to_period("M"))
+        bm_comp = optimise.benchmark_comparison(b_me, p_ser, rf=rf)
+
+    frontier = optimise.efficient_frontier(
+        mu,
+        cov,
+        rf=rf,
+        w_min=w_min,
+        w_max=w_max,
+        n_points=24,
+        categories=categories,
+        max_category_weight=cat_cap,
+    )
+    cloud = optimise.sample_random_portfolios(
+        mu,
+        cov,
+        rf=rf,
+        w_min=w_min,
+        w_max=w_max,
+        n_samples=350,
+        categories=categories,
+        max_category_weight=cat_cap,
+    )
     return {
-        "fund_ids": list(fund_ids),
+        "fund_ids": ordered_fids,
+        "categories": categories,
         "weights": w,
         "eq_weights": w_eq,
         "min_weights": min_w,
+        "rp_weights": rp_w,
         "info": info,
         "eq_metrics": eq_m,
         "opt_metrics": port_m,
+        "min_metrics": min_m,
+        "rp_metrics": rp_m,
         "min_info": min_info,
+        "rp_info": rp_info,
+        "diversification": div_opt,
+        "eq_diversification": div_eq,
+        "rp_diversification": div_rp,
+        "cost_analysis": cost_info,
+        "benchmark_label": bm_label,
+        "benchmark_comp": bm_comp,
+        "cov_notes": optimise.covariance_assumptions_note(len(R_df), len(ordered_fids), cov_method),
         "frontier": frontier,
         "cloud": cloud,
         "monthly_returns": R,
@@ -197,12 +289,14 @@ def get_or_run_optimisation(
     obj_lbl = objective_label or ss.get("builder_objective", "Best return for risk")
     obj_code = OBJECTIVE_MAP.get(obj_lbl, "max_sharpe")
     tgt_val = float(target if target is not None else ss.get("builder_target_ret", 0.12))
+    cat_max = float(ss.get("builder_cat_max", 1.0))
     sig = (
         tuple(int(f) for f in fund_ids),
         int(ss["builder_lookback_y"]),
         str(ss["builder_cov_method"]),
         round(float(ss["builder_w_min"]), 4),
         round(float(ss["builder_w_max"]), 4),
+        round(cat_max, 4),
         round(float(ss["risk_free_rate"]), 4),
         round(float(cfg.optimiser["shrink_mu"]), 4),
         obj_code,
@@ -224,6 +318,7 @@ def get_or_run_optimisation(
         float(cfg.optimiser["shrink_mu"]),
         objective=obj_code,
         target=tgt_val if obj_code == "target_return" else None,
+        max_category_weight=cat_max,
     )
     opt["objective_label"] = obj_lbl
     opt["cache_sig"] = sig
@@ -312,6 +407,7 @@ def init_session_state(cfg, db_path: str, version: str) -> None:
     ss.setdefault("builder_objective", "Best return for risk")
     ss.setdefault("builder_w_max", float(cfg.optimiser["w_max"]))
     ss.setdefault("builder_w_min", float(cfg.optimiser["w_min"]))
+    ss.setdefault("builder_cat_max", 1.0)
     ss.setdefault("builder_target_ret", 0.12)
     ss.setdefault("sim_v0", 840000.0)
     ss.setdefault("sim_sip", 15000.0)

@@ -50,13 +50,15 @@ def render(cfg, status: dict) -> None:
                         ss["builder_w_max"] = float(p["w_max"])
                     if "w_min" in p:
                         ss["builder_w_min"] = float(p["w_min"])
+                    if "max_cat_weight" in p:
+                        ss["builder_cat_max"] = float(p["max_cat_weight"])
                     if "lookback_y" in p:
                         ss["builder_lookback_y"] = int(p["lookback_y"])
                     if "cov_method" in p:
                         ss["builder_cov_method"] = str(p["cov_method"])
                     if "rf" in p:
                         ss["risk_free_rate"] = float(p["rf"])
-                    for wk in ("pb_wmax", "pb_wmin", "pb_tgt", "pb_rf", "pb_lb_ctrl", "pb_cov_sel", "pb_obj"):
+                    for wk in ("pb_wmax", "pb_wmin", "pb_catmax", "pb_tgt", "pb_rf", "pb_lb_ctrl", "pb_cov_sel", "pb_obj"):
                         ss.pop(wk, None)
                     ss.pop("last_optimisation", None)
                     st.rerun()
@@ -130,6 +132,8 @@ def render(cfg, status: dict) -> None:
                     )
                 tbl.append("</tbody></table>")
                 st.markdown("".join(tbl), unsafe_allow_html=True)
+                if overlap_months > 0:
+                    st.caption(f"Shared monthly window: {overlap_months} overlapping months across {len(fids)} funds ({overlap_months / max(len(fids), 1):.1f} obs/fund).")
                 if len(fids) >= 2 and overlap_months < 6:
                     st.warning(f"Selected funds only share {overlap_months} overlapping months (< 6 required to optimise). Choose funds with longer shared history.")
 
@@ -165,18 +169,36 @@ def render(cfg, status: dict) -> None:
 
             w_max_pct = st.slider("Largest share in any one fund", 15, 100, round(float(ss["builder_w_max"]) * 100), step=5, format="%d%%", key="pb_wmax")
             w_min_pct = st.slider("Smallest share if a fund is included", 0, 25, round(float(ss["builder_w_min"]) * 100), step=1, format="%d%%", key="pb_wmin")
-            obj_lbl = st.segmented_control(
+            cat_max_pct = st.slider(
+                "Category cap (100% = uncapped)",
+                25,
+                100,
+                round(float(ss.get("builder_cat_max", 1.0)) * 100),
+                step=5,
+                format="%d%%",
+                key="pb_catmax",
+            )
+            obj_choices = [
+                "Best return for risk",
+                "Lowest risk",
+                "Target return",
+                "Risk parity (ERC)",
+                "Inverse volatility",
+            ]
+            cur_obj = ss.get("builder_objective", "Best return for risk")
+            obj_lbl = st.selectbox(
                 "Optimisation goal",
-                ["Best return for risk", "Lowest risk", "Target return"],
-                default=ss.get("builder_objective", "Best return for risk"),
+                obj_choices,
+                index=obj_choices.index(cur_obj) if cur_obj in obj_choices else 0,
                 key="pb_obj",
-            ) or ss.get("builder_objective", "Best return for risk")
+            )
             ss["builder_objective"] = obj_lbl
             target_pct = st.slider("Return you are aiming for", 6.0, 25.0, float(ss["builder_target_ret"]) * 100.0, step=0.5, format="%.1f%% a year", key="pb_tgt")
             rf_pct = st.number_input("Risk-free rate (% a year)", 2.0, 12.0, float(ss["risk_free_rate"]) * 100.0, step=0.25, key="pb_rf")
 
             ss["builder_w_max"] = w_max_pct / 100.0
             ss["builder_w_min"] = w_min_pct / 100.0
+            ss["builder_cat_max"] = cat_max_pct / 100.0
             ss["builder_target_ret"] = target_pct / 100.0
             ss["risk_free_rate"] = rf_pct / 100.0
 
@@ -192,6 +214,12 @@ def render(cfg, status: dict) -> None:
                 infeasible_msg = f"{k} funds cannot each require at least {w_min_pct}% (sums to {k * w_min_pct}%). Lower the minimum share."
             elif ss["builder_w_min"] > ss["builder_w_max"]:
                 infeasible_msg = "Smallest share cannot exceed largest share."
+            elif ss["builder_cat_max"] < 0.999 and not screener.empty:
+                sel_cats = screener.set_index("fund_id").reindex(fids)["category"].fillna("Uncategorised").tolist()
+                try:
+                    optimise._category_index_groups(sel_cats, k, ss["builder_w_min"], ss["builder_cat_max"])
+                except ValueError as exc:
+                    infeasible_msg = str(exc)
 
             if infeasible_msg:
                 st.error(infeasible_msg)
@@ -208,10 +236,11 @@ def render(cfg, status: dict) -> None:
                 if st.button("Reset limits", key="pb_reset", width="stretch"):
                     ss["builder_w_max"] = float(cfg.optimiser["w_max"])
                     ss["builder_w_min"] = float(cfg.optimiser["w_min"])
+                    ss["builder_cat_max"] = 1.0
                     ss["builder_target_ret"] = 0.12
                     ss["builder_objective"] = "Best return for risk"
                     ss["risk_free_rate"] = float(cfg.risk_free_rate)
-                    for wk in ("pb_wmax", "pb_wmin", "pb_tgt", "pb_rf", "pb_obj"):
+                    for wk in ("pb_wmax", "pb_wmin", "pb_catmax", "pb_tgt", "pb_rf", "pb_obj"):
                         ss.pop(wk, None)
                     ss.pop("last_optimisation", None)
                     st.rerun()
