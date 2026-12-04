@@ -179,6 +179,8 @@ export function SipPlannerSection() {
               }}
             >
               <input
+                id="sip-today-checkbox"
+                name="goalTodayPower"
                 type="checkbox"
                 checked={goalTodayPower}
                 onChange={(e) => setGoalTodayPower(e.target.checked)}

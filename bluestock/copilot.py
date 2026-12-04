@@ -81,10 +81,10 @@ def _synthesize_with_gemini(question: str, verified: dict[str, Any], api_key: st
         }
     ).encode("utf-8")
 
-    deadline = time.monotonic() + 5.5
+    deadline = time.monotonic() + 9.0
     for model in candidates:
         remaining = deadline - time.monotonic()
-        if remaining <= 0.6:
+        if remaining <= 0.8:
             break
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         req = urllib.request.Request(
@@ -94,7 +94,7 @@ def _synthesize_with_gemini(question: str, verified: dict[str, Any], api_key: st
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=min(3.5, remaining)) as resp:
+            with urllib.request.urlopen(req, timeout=min(5.0, remaining)) as resp:
                 raw = json.loads(resp.read().decode("utf-8"))
             text = str(raw["candidates"][0]["content"]["parts"][0]["text"]).strip()
             if text.startswith("```"):
@@ -128,6 +128,16 @@ def _fmt_pct(val: float | None, decimals: int = 1, signed: bool = False) -> str:
     if signed:
         return f"+{pct:.{decimals}f}%" if pct > 0 else f"-{abs(pct):.{decimals}f}%"
     return f"{pct:.{decimals}f}%"
+
+
+def _short_scheme(name: Any, max_len: int = 24) -> str:
+    s = str(name or "").strip()
+    if len(s) <= max_len:
+        return s
+    cut = s[: max_len - 1]
+    if " " in cut and len(cut.rsplit(" ", 1)[0]) >= 6:
+        cut = cut.rsplit(" ", 1)[0]
+    return cut.rstrip(" -·") + "…"
 
 
 def _fmt_inr(val: float | None, short: bool = True) -> str:
@@ -383,7 +393,7 @@ def _deterministic_answer(
         exp = portfolio_result.get("explanation", {})
         allocs = portfolio_result.get("allocations", [])
         weak = (exp.get("weaknesses") or [{}])[0]
-        top_w = ", ".join(f"{str(a['scheme_name'])[:22]} ({a['weight'] * 100:.0f}%)" for a in allocs[:4])
+        top_w = ", ".join(f"{_short_scheme(a['scheme_name'], 24)} ({a['weight'] * 100:.0f}%)" for a in allocs[:4])
         ter_val = cost.get("target_ter_pct")
         return {
             "intent": "portfolio_stress",
@@ -406,7 +416,7 @@ def _deterministic_answer(
                 f"Average pairwise correlation is {div.get('avg_pairwise_corr', 0):.2f} with {portfolio_result.get('n_obs_months', 0)} overlapping months.",
             ],
             "follow_ups": [
-                f"Why does {selected_fund['scheme_name'][:28] if selected_fund else 'top pick'} rank well?",
+                f"Why does {_short_scheme(selected_fund['scheme_name'], 28) if selected_fund else 'top pick'} rank well?",
                 "Is the walk-forward ML model overfitting or trustworthy?",
             ],
             "disclaimer": "Covariance uses Ledoit-Wolf shrinkage and Monte Carlo uses block bootstrap over aligned historical months.",
@@ -454,15 +464,15 @@ def _deterministic_answer(
         ter2 = f"{f2['expense_ratio']:.2f}%" if f2.get("expense_ratio") is not None else "—"
         return {
             "intent": "fund_compare",
-            "headline": f"{f1['scheme_name'][:26]} vs {f2['scheme_name'][:26]}",
+            "headline": f"{_short_scheme(f1['scheme_name'], 26)} vs {_short_scheme(f2['scheme_name'], 26)}",
             "summary": (
                 f"Side-by-side comparison on the {horizon}m walk-forward lens: {f1['scheme_name']} "
                 f"(Overall Rank #{f1.get('rank') or '—'}, Prob {_fmt_pct(f1.get('prob_outperform'), 1)}, 3Y CAGR {_fmt_pct(f1.get('ret_3y_ann'), 1, True)}, 5Y DD {_fmt_pct(f1.get('worst_fall_5y'), 1)}) "
                 f"vs {f2['scheme_name']} (Overall Rank #{f2.get('rank') or '—'}, Prob {_fmt_pct(f2.get('prob_outperform'), 1)}, 3Y CAGR {_fmt_pct(f2.get('ret_3y_ann'), 1, True)}, 5Y DD {_fmt_pct(f2.get('worst_fall_5y'), 1)})."
             ),
             "key_metrics": [
-                {"label": f"#{f1.get('rank') or '—'} {f1['scheme_name'][:14]}", "value": f"3Y {_fmt_pct(f1.get('ret_3y_ann'), 1, True)}", "tag": "Fact"},
-                {"label": f"#{f2.get('rank') or '—'} {f2['scheme_name'][:14]}", "value": f"3Y {_fmt_pct(f2.get('ret_3y_ann'), 1, True)}", "tag": "Fact"},
+                {"label": f"#{f1.get('rank') or '—'} {_short_scheme(f1['scheme_name'], 18)}", "value": f"3Y {_fmt_pct(f1.get('ret_3y_ann'), 1, True)}", "tag": "Fact"},
+                {"label": f"#{f2.get('rank') or '—'} {_short_scheme(f2['scheme_name'], 18)}", "value": f"3Y {_fmt_pct(f2.get('ret_3y_ann'), 1, True)}", "tag": "Fact"},
                 {"label": "Higher Model Rank", "value": f"#{leader.get('rank') or '—'} ({_fmt_pct(leader.get('prob_outperform'), 1)})", "tag": "Signal"},
                 {"label": "5Y Max DD Diff", "value": f"{_fmt_pct(f1.get('worst_fall_5y'), 1)} vs {_fmt_pct(f2.get('worst_fall_5y'), 1)}", "tag": "Fact"},
             ],
@@ -485,7 +495,7 @@ def _deterministic_answer(
                 for f in matched[:2]
             ],
             "follow_ups": [
-                f"Why does {leader['scheme_name'][:28]} rank #{leader.get('rank') or '—'}?",
+                f"Why does {_short_scheme(leader['scheme_name'], 28)} rank #{leader.get('rank') or '—'}?",
                 "How does my active portfolio perform in Crash stress?",
             ],
             "disclaimer": "Past NAV CAGR and walk-forward scores do not guarantee future relative outperformance.",
@@ -518,7 +528,7 @@ def _deterministic_answer(
                 f"Assigned benchmark: {f.get('benchmark', 'NIFTY 500')} · TER {f['expense_ratio']:.2f}%." if f.get("expense_ratio") is not None else f"Assigned benchmark: {f.get('benchmark', 'NIFTY 500')}.",
             ],
             "follow_ups": [
-                f"Compare {f['scheme_name'][:24]} vs Parag Parikh Flexi Cap",
+                f"Compare {_short_scheme(f['scheme_name'], 24)} vs Parag Parikh Flexi Cap",
                 "How does my active portfolio handle a Crash shock?",
             ],
             "disclaimer": "Past returns and walk-forward model probabilities do not guarantee future fund performance.",
@@ -578,7 +588,7 @@ def _deterministic_answer(
         ms = (selected_detail or {}).get("explanation", {}).get("model_signals", {})
         return {
             "intent": "selected_fund_explain",
-            "headline": f"Why {selected_fund['scheme_name'][:34]} Ranks #{selected_fund.get('rank') or '—'}",
+            "headline": f"Why {_short_scheme(selected_fund['scheme_name'], 34)} Ranks #{selected_fund.get('rank') or '—'}",
             "summary": ms.get("narrative") or f"Ranked #{selected_fund.get('rank') or '—'} on the {horizon}m lens with {_fmt_pct(selected_fund.get('prob_outperform'), 1)} outperformance probability.",
             "key_metrics": [
                 {"label": "Outperform Prob", "value": _fmt_pct(selected_fund.get("prob_outperform"), 1), "tag": "Signal"},
@@ -603,7 +613,7 @@ def _deterministic_answer(
             + (f" vs {bm_500['name']} (3Y CAGR {_fmt_pct(bm_500.get('cagr_3y'), 1, True)}, 5Y DD {_fmt_pct(bm_500.get('max_dd_5y'), 1)})." if bm_500 else ".")
         ),
         "key_metrics": [
-            {"label": "#1 Leader", "value": str(top_slice[0]["scheme_name"])[:20] if top_slice else "—", "tag": "Fact"},
+            {"label": "#1 Leader", "value": _short_scheme(top_slice[0]["scheme_name"], 22) if top_slice else "—", "tag": "Fact"},
             {"label": "Hit Prob", "value": _fmt_pct(top_slice[0].get("prob_outperform"), 1) if top_slice else "—", "tag": "Signal"},
             {"label": "NIFTY 500 3Y", "value": _fmt_pct(bm_500.get("cagr_3y"), 1, True) if bm_500 else "—", "tag": "Fact"},
         ],

@@ -242,14 +242,16 @@ export function ResponsiveAiDrawer({
                         <div className="bs-ai-kpi-grid">
                           {turn.answer!.key_metrics.map((km) => (
                             <div key={km.label} className="bs-ai-kpi-tile">
-                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 4 }}>
-                                <span style={{ fontSize: 10.5, color: "var(--muted)" }}>{km.label}</span>
+                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                                <span style={{ fontSize: 10.5, color: "var(--muted)", minWidth: 0, flex: "1 1 auto" }}>{km.label}</span>
                                 <span
                                   style={{
                                     fontSize: 9.5,
                                     fontWeight: 700,
-                                    padding: "1px 5px",
+                                    padding: "1px 6px",
                                     borderRadius: 99,
+                                    whiteSpace: "nowrap",
+                                    flexShrink: 0,
                                     background:
                                       km.tag === "Fact"
                                         ? "#e3f5f1"
@@ -317,10 +319,13 @@ export function ResponsiveAiDrawer({
               {/* Sticky Bottom Prompt Form */}
               <form onSubmit={handleSubmit} className="bs-ai-input-bar">
                 <input
+                  id="ai-drawer-input"
+                  name="aiQuestion"
                   type="text"
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   placeholder="Ask about fund rank, Crash risk, or SIP..."
+                  aria-label="Ask Bluestock AI"
                   className="bs-input"
                   style={{ flex: 1 }}
                 />

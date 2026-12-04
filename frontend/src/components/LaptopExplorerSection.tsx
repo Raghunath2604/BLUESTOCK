@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowUpDown, Download, GitCompare, Search, SlidersHorizontal, Sparkles } from "lucide-react";
 import { formatInr, formatPct, shortenSchemeName } from "../api";
 import type { FundDetailResponse, FundSummary } from "../types";
@@ -55,6 +55,13 @@ export function LaptopExplorerSection({
   const [sortBy, setSortBy] = useState<SortKey>("rank");
   const [scaleMode, setScaleMode] = useState<ChartScaleMode>("lumpsum");
   const [activeTab, setActiveTab] = useState<WorkstationTab>("metrics");
+  const listRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (listRef.current) {
+      listRef.current.scrollTop = 0;
+    }
+  }, [sortBy, category, search]);
 
   const handleExportCurveCsv = () => {
     const rows = fundDetail?.fund_curve ?? [];
@@ -135,8 +142,8 @@ export function LaptopExplorerSection({
         <div className="bs-laptop-bezel">
           <div className="bs-laptop-screen">
             {/* Live Status Header Bar */}
-            <div className="bs-laptop-toolbar" style={{ padding: "11px 18px", background: "#071129", color: "#ffffff" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <div className="bs-laptop-toolbar" style={{ padding: "11px 18px", background: "#071129", color: "#ffffff", flexWrap: "wrap", gap: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", minWidth: 0 }}>
                 <span
                   style={{
                     width: 8,
@@ -144,16 +151,20 @@ export function LaptopExplorerSection({
                     borderRadius: 99,
                     background: "#10b981",
                     boxShadow: "0 0 8px #10b981",
+                    flexShrink: 0,
                   }}
                 />
                 <strong style={{ fontSize: 13.5 }}>Live AMFI Fund Workstation</strong>
-                <span className="font-mono-num" style={{ fontSize: 12, color: "#93c5fd" }}>
+                <span className="font-mono-num" style={{ fontSize: 12, color: "#93c5fd", whiteSpace: "nowrap" }}>
                   · {filteredFunds.length} of {funds.length} matched schemes
                 </span>
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
                 {navStats?.total_daily_rows ? (
-                  <span className="bs-pill font-mono-num" style={{ background: "rgba(255,255,255,0.1)", color: "#e2e8f0", fontSize: 11 }}>
+                  <span
+                    className="bs-pill font-mono-num"
+                    style={{ background: "rgba(255,255,255,0.1)", color: "#e2e8f0", fontSize: 11, whiteSpace: "nowrap" }}
+                  >
                     {navStats.total_daily_rows.toLocaleString("en-IN")} daily NAV rows
                   </span>
                 ) : null}
@@ -171,6 +182,8 @@ export function LaptopExplorerSection({
                     style={{ position: "absolute", left: 10, top: 10 }}
                   />
                   <input
+                    id="explorer-search"
+                    name="explorerSearch"
                     type="text"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
@@ -185,6 +198,8 @@ export function LaptopExplorerSection({
                   <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0 }}>
                     <SlidersHorizontal size={12} color="#64748b" style={{ flexShrink: 0 }} />
                     <select
+                      id="explorer-category"
+                      name="explorerCategory"
                       aria-label="Filter scheme category"
                       value={category}
                       onChange={(e) => setCategory(e.target.value)}
@@ -203,6 +218,8 @@ export function LaptopExplorerSection({
                   <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0 }}>
                     <ArrowUpDown size={12} color="#64748b" style={{ flexShrink: 0 }} />
                     <select
+                      id="explorer-sort"
+                      name="explorerSort"
                       aria-label="Sort funds by"
                       value={sortBy}
                       onChange={(e) => setSortBy(e.target.value as SortKey)}
@@ -219,7 +236,7 @@ export function LaptopExplorerSection({
                   </div>
                 </div>
 
-                <div className="bs-fund-list">
+                <div ref={listRef} className="bs-fund-list">
                   {filteredFunds.map((f) => {
                     const isSel = f.fund_id === selectedSummary?.fund_id;
                     return (

@@ -23,16 +23,19 @@ export function Navbar({ activeFunds, maxNavDate, apiOnline, onOpenAi }: NavbarP
       <header className="bs-nav-shell" aria-label="Primary navigation">
         <a
           href="#hero"
+          className="bs-nav-brand"
           style={{
             display: "inline-flex",
             alignItems: "center",
-            gap: 8,
+            gap: 7,
             textDecoration: "none",
             color: "var(--ink)",
             fontWeight: 700,
             fontSize: 16,
             letterSpacing: "-0.02em",
             minWidth: 0,
+            flex: "0 1 auto",
+            overflow: "hidden",
           }}
         >
           <span
@@ -53,7 +56,7 @@ export function Navbar({ activeFunds, maxNavDate, apiOnline, onOpenAi }: NavbarP
           >
             B
           </span>
-          <span>Bluestock</span>
+          <span className="bs-brand-word" style={{ whiteSpace: "nowrap" }}>Bluestock</span>
           <span
             className="bs-pill font-mono-num bs-live-pill"
             style={{
@@ -63,6 +66,7 @@ export function Navbar({ activeFunds, maxNavDate, apiOnline, onOpenAi }: NavbarP
               fontSize: 11,
               padding: "3px 9px",
               whiteSpace: "nowrap",
+              flexShrink: 0,
             }}
             title={maxNavDate ? `Latest NAV: ${maxNavDate}` : "Connecting to Bluestock backend"}
           >

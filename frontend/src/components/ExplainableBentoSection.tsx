@@ -251,6 +251,8 @@ export function ExplainableBentoSection({
               style={{
                 display: "flex",
                 justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: "8px 16px",
                 fontSize: 12,
                 color: "var(--muted)",
                 borderTop: "1px solid var(--rule)",

@@ -137,6 +137,8 @@ export function OptimizerAndMobileSection({
               <div style={{ display: "inline-flex", alignItems: "center", gap: 6, maxWidth: "100%", minWidth: 0 }}>
                 <Plus size={14} color="#93c5fd" style={{ flexShrink: 0 }} />
                 <select
+                  id="portfolio-add-select"
+                  name="portfolioAddScheme"
                   aria-label="Add scheme to portfolio basket"
                   value=""
                   onChange={(e) => handleAddScheme(e.target.value)}
@@ -154,6 +156,8 @@ export function OptimizerAndMobileSection({
             )}
 
             <select
+              id="portfolio-goal-select"
+              name="portfolioGoal"
               aria-label="Portfolio simulation goal"
               value={goal}
               onChange={(e) => onGoalChange(Number(e.target.value))}

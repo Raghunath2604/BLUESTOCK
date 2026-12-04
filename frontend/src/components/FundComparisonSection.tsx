@@ -136,6 +136,8 @@ export function FundComparisonSection({
             <div style={{ display: "flex", alignItems: "center", gap: 6, maxWidth: "100%", minWidth: 0, flex: "1 1 220px", justifyContent: "flex-end" }}>
               <Plus size={14} color="#2147b8" style={{ flexShrink: 0 }} />
               <select
+                id="compare-add-select"
+                name="compareAddScheme"
                 aria-label="Add scheme to comparison"
                 value=""
                 onChange={(e) => addCandidate(e.target.value)}

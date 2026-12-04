@@ -125,6 +125,8 @@ export function HeroSection({
         >
           <Sparkles size={16} color="#93c5fd" style={{ flexShrink: 0 }} />
           <input
+            id="hero-ai-input"
+            name="heroAiQuestion"
             type="text"
             value={quickPrompt}
             onChange={(e) => setQuickPrompt(e.target.value)}
@@ -211,6 +213,7 @@ export function HeroSection({
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
+                flexWrap: "wrap",
                 gap: 10,
                 paddingBottom: 12,
                 borderBottom: "1px solid var(--rule)",
