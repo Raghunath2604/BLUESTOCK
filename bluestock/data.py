@@ -155,7 +155,9 @@ def load_fund_screener_data(
         return pd.DataFrame()
     if nav is None:
         nav = nav_wide(con, funds["fund_id"].tolist())
-    preds = load_latest_predictions(con, horizon_m=horizon_m)[["fund_id", "prob_outperform", "rank", "model_version"]]
+    preds = load_latest_predictions(con, horizon_m=horizon_m)[
+        ["fund_id", "prob_outperform", "rank", "model_version", "prob_low", "prob_high", "confidence_label"]
+    ]
     feats = pd.read_sql(
         """
         SELECT fund_id, ret_12m, ret_36m, vol_12m, mdd_12m, sharpe_12m, sortino_12m,

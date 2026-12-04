@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from bluestock import data, db, ingest, optimise, pipeline, predict, simulate
+from bluestock import data, db, explain, ingest, optimise, pipeline, predict, simulate
 
 OBJECTIVE_MAP = {
     "Best return for risk": "max_sharpe",
@@ -140,6 +140,30 @@ def compute_fund_drivers_for_row(fund_id: int, horizon_m: int = 36, db_path: str
         return predict.explain_fund_drivers(model, row.iloc[[0]], champ.get("feature_stats"))
     except (OSError, KeyError, ValueError):
         return []
+
+
+def build_fund_explanation_for_ui(
+    fund_row: dict[str, Any] | pd.Series,
+    risk_summary: dict[str, Any] | None,
+    horizon_m: int,
+    db_path: str,
+    version: str,
+) -> dict[str, Any]:
+    """Assemble structured explainability bundle for one fund without leaking DB access into UI."""
+    fid = int(fund_row["fund_id"])
+    drivers = compute_fund_drivers_for_row(fid, horizon_m=horizon_m, db_path=db_path, version=version)
+    champ = data.load_champion_meta(horizon_m)
+    return explain.explain_fund(fund_row, risk_summary=risk_summary, drivers=drivers, champ_meta=champ)
+
+
+def build_portfolio_explanation_for_ui(
+    weights,
+    names: list[str],
+    categories: list[str] | None,
+    opt_result: dict[str, Any],
+) -> dict[str, Any]:
+    """Assemble diversification verdict, weakness flags, stress tests, and assumptions for a portfolio."""
+    return explain.explain_portfolio(weights=weights, names=names, categories=categories, opt_result=opt_result)
 
 
 def run_optimise_for_selection(

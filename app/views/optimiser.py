@@ -50,11 +50,13 @@ def render(cfg, status: dict) -> None:
 
     screener = state.get_screener_df(cfg.db_path, ver, 36)
     id_to_name = screener.set_index("fund_id")["scheme_name"].to_dict()
-    names = [id_to_name.get(fid, f"Fund {fid}") for fid in fids]
+    ordered_fids = opt.get("fund_ids", fids)
+    names = [id_to_name.get(fid, f"Fund {fid}") for fid in ordered_fids]
 
     col_left, col_right = st.columns([1.45, 1.0], gap="medium")
 
-    with col_left, st.container(border=True):
+    with col_left:
+        with st.container(border=True):
             fh_l, fh_r = st.columns([1.1, 1.5])
             with fh_l:
                 st.markdown(f"<div class='bs-panel-title'>Risk and return of every mix of your {len(fids)} funds</div>", unsafe_allow_html=True)
@@ -180,6 +182,44 @@ def render(cfg, status: dict) -> None:
                 },
             )
             st.plotly_chart(fig, width="stretch", config={"displayModeBar": False}, key="opt_frontier_chart")
+
+        exp_port = state.build_portfolio_explanation_for_ui(opt["weights"], names, opt.get("categories"), opt)
+        with st.container(border=True):
+            ds = exp_port["diversification_summary"]
+            el, er = st.columns([1.8, 1.0])
+            with el:
+                st.markdown("<div class='bs-panel-title'>Portfolio intelligence, weaknesses & stress scenarios</div>", unsafe_allow_html=True)
+            with er:
+                g_tone = "gain" if ds["grade"] == "Well-diversified" else ("amber" if ds["grade"] == "Moderately concentrated" else "loss")
+                st.markdown(f"<div style='text-align:right;'>{chip_html(ds['grade'], g_tone)}</div>", unsafe_allow_html=True)
+            st.markdown(
+                f"<div style='font-size:12px;color:{TOKENS['ink']};margin-top:4px;'><b>Diversification (Portfolio fact):</b> {esc(ds['narrative'])}</div>",
+                unsafe_allow_html=True,
+            )
+            wk_html = []
+            for wk in exp_port["weaknesses"]:
+                sev = wk["severity"]
+                wtone = "loss" if sev == "High" else ("amber" if sev == "Moderate" else ("tint" if sev == "Info" else "gain"))
+                wk_html.append(
+                    f"<div style='font-size:12px;margin-top:6px;'>{chip_html(sev, wtone)} "
+                    f"<b>{esc(wk['issue'])}:</b> <span style='color:{TOKENS['muted']};'>{esc(wk['detail'])}</span></div>"
+                )
+            st.markdown("".join(wk_html), unsafe_allow_html=True)
+
+            stress = exp_port.get("stress_tests") or []
+            if stress:
+                st.markdown("<div style='font-size:12px;font-weight:600;margin:10px 0 4px 0;'>Stress sensitivity & historical episodes</div>", unsafe_allow_html=True)
+                stbl = ["<table class='bs-table'><thead><tr><th>Regime</th><th>Basis</th><th style='text-align:right;'>Impact</th></tr></thead><tbody>"]
+                for sr in stress:
+                    ev = float(sr["estimated_return"])
+                    scol = TOKENS["gain"] if ev >= 0 else TOKENS["loss"]
+                    stbl.append(
+                        f"<tr><td>{esc(sr['regime'])}</td>"
+                        f"<td style='color:{TOKENS['muted']};font-size:11.5px;'>{esc(sr['note'])}</td>"
+                        f"<td style='text-align:right;font-weight:600;color:{scol};'>{format_pct(ev, 1, signed=True)}</td></tr>"
+                    )
+                stbl.append("</tbody></table>")
+                st.markdown("".join(stbl), unsafe_allow_html=True)
 
     with col_right:
         with st.container(border=True):

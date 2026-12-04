@@ -261,4 +261,28 @@ def render(cfg, status: dict) -> None:
                     unsafe_allow_html=True,
                 )
 
+        exp_bundle = state.build_fund_explanation_for_ui(row, risk_sum, h_m, cfg.db_path, ver)
+        with st.container(border=True):
+            st.markdown("<div class='bs-panel-title'>Explainable intelligence</div>", unsafe_allow_html=True)
+            ms = exp_bundle["model_signals"]
+            bc = exp_bundle["benchmark_comparison"]
+            st.markdown(
+                f"<div style='font-size:12px;margin-top:4px;'><b>Model signal (Prediction):</b> {esc(ms['narrative'])}</div>"
+                f"<div style='font-size:11px;color:{TOKENS['muted']};margin-top:2px;'>{esc(ms['disclaimer'])}</div>"
+                f"<div style='font-size:12px;margin-top:8px;'><b>Benchmark context (Historical fact):</b> {esc(bc['narrative'])}</div>",
+                unsafe_allow_html=True,
+            )
+            rf_items = []
+            for rfi in exp_bundle["risk_factors"]:
+                sev = rfi["severity"]
+                tone = "loss" if sev == "High" else ("amber" if sev == "Moderate" else ("tint" if sev == "Info" else "gain"))
+                rf_items.append(
+                    f"<div style='margin-top:6px;font-size:12px;'>{chip_html(sev, tone)} "
+                    f"<b>{esc(rfi['factor'])}:</b> <span style='color:{TOKENS['muted']};'>{esc(rfi['detail'])}</span></div>"
+                )
+            st.markdown("".join(rf_items), unsafe_allow_html=True)
+            with st.expander("Assumptions behind these numbers"):
+                assump_li = "".join(f"<li>{esc(a)}</li>" for a in exp_bundle["assumptions"])
+                st.markdown(f"<ul style='font-size:11.5px;color:{TOKENS['muted']};margin:0 0 0 16px;padding:0;'>{assump_li}</ul>", unsafe_allow_html=True)
+
     render_disclosure_footer(status.get("is_synthetic_funds", False), status.get("has_synthetic_sips", True))
