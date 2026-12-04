@@ -1,7 +1,9 @@
+import re
 import sqlite3
 from pathlib import Path
 
 SCHEMA = Path(__file__).with_name("schema.sql")
+_VALID_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 _MIGRATIONS: dict[str, list[tuple[str, str]]] = {
     "funds": [
@@ -47,8 +49,17 @@ def init_db(con: sqlite3.Connection) -> None:
     """Create schema tables and apply idempotent column migrations."""
     con.executescript(SCHEMA.read_text(encoding="utf-8"))
     for table, cols in _MIGRATIONS.items():
+        if not _VALID_IDENT.match(table):
+            raise ValueError(f"Unsafe table identifier: {table}")
         existing = {row[1] for row in con.execute(f"PRAGMA table_info({table})").fetchall()}
         for col_name, col_def in cols:
+            if not _VALID_IDENT.match(col_name):
+                raise ValueError(f"Unsafe column identifier: {col_name}")
             if col_name not in existing:
                 con.execute(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_def}")
     con.commit()
+
+
+def check_integrity(con: sqlite3.Connection) -> list[tuple]:
+    """Return foreign-key constraint violations (empty list means healthy)."""
+    return con.execute("PRAGMA foreign_key_check").fetchall()

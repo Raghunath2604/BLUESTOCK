@@ -22,6 +22,7 @@ mlruns/
 # Environment, secrets & OS files
 .env
 .env.*
+!.env.example
 .streamlit/secrets.toml
 *.pem
 *.key

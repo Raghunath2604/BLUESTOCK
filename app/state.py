@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import joblib
@@ -9,7 +10,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from bluestock import data, db, ingest, optimise, predict, simulate
+from bluestock import data, db, ingest, optimise, pipeline, predict, simulate
 
 OBJECTIVE_MAP = {
     "Best return for risk": "max_sharpe",
@@ -25,137 +26,91 @@ def go_to(page_name: str) -> None:
     st.rerun()
 
 
+def _with_db(db_path: str, fn: Callable[[Any], Any], *, ensure_init: bool = False) -> Any:
+    """Open a database connection cleanly, run callback `fn(con)`, and close reliably."""
+    con = db.connect(db_path)
+    try:
+        if ensure_init:
+            db.init_db(con)
+        return fn(con)
+    finally:
+        con.close()
+
+
 @st.cache_resource
 def ensure_db_ready(db_path: str) -> bool:
     """Guarantee SQLite schema and column migrations exist once per database path."""
-    con = db.connect(db_path)
-    try:
-        db.init_db(con)
-        return True
-    finally:
-        con.close()
+    return bool(_with_db(db_path, lambda con: True, ensure_init=True))
 
 
 def get_data_version(db_path: str) -> str:
     """Fetch current DB full data version token (pipeline status / runs / counts)."""
     ensure_db_ready(db_path)
-    con = db.connect(db_path)
-    try:
-        return data.data_version(con)
-    finally:
-        con.close()
+    return _with_db(db_path, data.data_version)
 
 
 def get_market_version(db_path: str) -> str:
     """Fetch version token covering NAV, benchmarks, features, and predictions only."""
     ensure_db_ready(db_path)
-    con = db.connect(db_path)
-    try:
-        return data.market_data_version(con)
-    finally:
-        con.close()
+    return _with_db(db_path, data.market_data_version)
 
 
 def get_portfolio_version(db_path: str) -> str:
     """Fetch version token for saved portfolios only."""
     ensure_db_ready(db_path)
-    con = db.connect(db_path)
-    try:
-        return data.portfolio_version(con)
-    finally:
-        con.close()
+    return _with_db(db_path, data.portfolio_version)
 
 
 def get_sip_version(db_path: str) -> str:
     """Fetch version token for ingested SIP rows only."""
     ensure_db_ready(db_path)
-    con = db.connect(db_path)
-    try:
-        return data.sip_version(con)
-    finally:
-        con.close()
+    return _with_db(db_path, data.sip_version)
 
 
 @st.cache_data(show_spinner=False)
 def get_pipeline_status(db_path: str, version: str) -> dict[str, Any]:
-    con = db.connect(db_path)
-    try:
-        return data.load_pipeline_status(con)
-    finally:
-        con.close()
+    return _with_db(db_path, data.load_pipeline_status)
 
 
 @st.cache_data(show_spinner=False)
 def get_screener_df(db_path: str, version: str, horizon_m: int = 36) -> pd.DataFrame:
     nav = get_nav_matrix(db_path, version)
-    con = db.connect(db_path)
-    try:
-        return data.load_fund_screener_data(con, horizon_m=horizon_m, nav=nav)
-    finally:
-        con.close()
+    return _with_db(db_path, lambda con: data.load_fund_screener_data(con, horizon_m=horizon_m, nav=nav))
 
 
 @st.cache_data(show_spinner=False)
 def get_predictions_df(db_path: str, version: str, horizon_m: int = 36) -> pd.DataFrame:
-    con = db.connect(db_path)
-    try:
-        return data.load_latest_predictions(con, horizon_m=horizon_m)
-    finally:
-        con.close()
+    return _with_db(db_path, lambda con: data.load_latest_predictions(con, horizon_m=horizon_m))
 
 
 @st.cache_data(show_spinner=False)
 def get_features_df(db_path: str, version: str, offset: int = 0) -> pd.DataFrame:
-    con = db.connect(db_path)
-    try:
-        return data.load_latest_features(con, offset=offset)
-    finally:
-        con.close()
+    return _with_db(db_path, lambda con: data.load_latest_features(con, offset=offset))
 
 
 @st.cache_data(show_spinner=False)
 def get_nav_matrix(db_path: str, version: str) -> pd.DataFrame:
-    con = db.connect(db_path)
-    try:
-        return data.nav_wide(con)
-    finally:
-        con.close()
+    return _with_db(db_path, data.nav_wide)
 
 
 @st.cache_data(show_spinner=False)
 def get_benchmark_matrix(db_path: str, version: str) -> pd.DataFrame:
-    con = db.connect(db_path)
-    try:
-        return data.benchmark_wide(con)
-    finally:
-        con.close()
+    return _with_db(db_path, data.benchmark_wide)
 
 
 @st.cache_data(show_spinner=False)
 def get_sip_records(db_path: str, version: str, fund_id: int | None = None) -> pd.DataFrame:
-    con = db.connect(db_path)
-    try:
-        return data.load_sip_records(con, fund_id=fund_id)
-    finally:
-        con.close()
+    return _with_db(db_path, lambda con: data.load_sip_records(con, fund_id=fund_id))
 
 
 @st.cache_data(show_spinner=False)
 def get_macro_sip_df(db_path: str, version: str) -> pd.DataFrame:
-    con = db.connect(db_path)
-    try:
-        return data.load_macro_sip_inflows(con)
-    finally:
-        con.close()
+    return _with_db(db_path, data.load_macro_sip_inflows)
 
 
 @st.cache_data(show_spinner=False)
 def get_saved_portfolios(db_path: str, version: str) -> pd.DataFrame:
-    con = db.connect(db_path)
-    try:
-        return optimise.list_portfolios(con)
-    finally:
-        con.close()
+    return _with_db(db_path, optimise.list_portfolios)
 
 
 @st.cache_data(show_spinner=False)
@@ -302,10 +257,8 @@ def get_cached_simulation(
 
 
 def trigger_live_nav_refresh(db_path: str, horizon: int = 36) -> dict[str, Any]:
-    """Delegate live AMFI NAV fetch, incremental benchmarks, and all-horizon scoring to nightly_job."""
-    from scripts.nightly_job import run_nightly
-
-    return run_nightly(
+    """Delegate live AMFI NAV fetch, incremental benchmarks, and all-horizon scoring to core pipeline."""
+    return pipeline.run_nightly_refresh(
         db_path=db_path,
         fetch_live=True,
         horizon=horizon,
@@ -318,23 +271,13 @@ def trigger_live_nav_refresh(db_path: str, horizon: int = 36) -> dict[str, Any]:
 def ingest_nav_upload(db_path: str, raw_bytes: bytes, filename: str = "nav_upload.csv", require_master: bool = True) -> dict[str, Any]:
     """Read, validate (Q1-Q9), and ingest an uploaded AMFI TXT or NAV CSV file."""
     df = ingest.read_nav_bytes(raw_bytes, filename=filename)
-    con = db.connect(db_path)
-    try:
-        db.init_db(con)
-        return ingest.load_nav(con, df, source=filename, require_master=require_master)
-    finally:
-        con.close()
+    return _with_db(db_path, lambda con: ingest.load_nav(con, df, source=filename, require_master=require_master), ensure_init=True)
 
 
 def ingest_sip_upload(db_path: str, csv_bytes: bytes, source_name: str = "sip_upload") -> dict[str, Any]:
     """Read, validate (Q2/Q3/Q8/Q10/Q11), and ingest uploaded real SIP transactions."""
     df = ingest.read_sip_bytes(csv_bytes)
-    con = db.connect(db_path)
-    try:
-        db.init_db(con)
-        return ingest.load_sip(con, df, source=source_name, is_synthetic=False)
-    finally:
-        con.close()
+    return _with_db(db_path, lambda con: ingest.load_sip(con, df, source=source_name, is_synthetic=False), ensure_init=True)
 
 
 def save_portfolio_for_ui(
@@ -345,20 +288,12 @@ def save_portfolio_for_ui(
     params: dict[str, Any] | None = None,
 ) -> int:
     """Save a portfolio via the persistence layer cleanly."""
-    con = db.connect(db_path)
-    try:
-        return optimise.save_portfolio(con, name, fund_ids, weights, params)
-    finally:
-        con.close()
+    return int(_with_db(db_path, lambda con: optimise.save_portfolio(con, name, fund_ids, weights, params)))
 
 
 def load_portfolio_for_ui(db_path: str, portfolio_id: int) -> dict[str, Any]:
     """Load a saved portfolio and compute metrics against current lookback return matrix."""
-    con = db.connect(db_path)
-    try:
-        return optimise.load_portfolio(con, portfolio_id)
-    finally:
-        con.close()
+    return _with_db(db_path, lambda con: optimise.load_portfolio(con, portfolio_id))
 
 
 def init_session_state(cfg, db_path: str, version: str) -> None:

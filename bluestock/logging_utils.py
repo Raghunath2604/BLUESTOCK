@@ -1,18 +1,23 @@
 """Structured rotating file logger for Bluestock ingestion, training, and UI operations."""
 
 import logging
+import os
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 
-def get_logger(name: str, log_path: str | Path = "logs/bluestock.log") -> logging.Logger:
-    """Return a configured logger with a rotating file handler."""
+def get_logger(name: str, log_path: str | Path | None = None) -> logging.Logger:
+    """Return a configured logger honoring BLUESTOCK_LOG_LEVEL and BLUESTOCK_LOG_PATH."""
     logger = logging.getLogger(name)
     if logger.handlers:
         return logger
 
-    logger.setLevel(logging.INFO)
-    path = Path(log_path)
+    level_name = os.getenv("BLUESTOCK_LOG_LEVEL", "INFO").strip().upper()
+    level = getattr(logging, level_name, logging.INFO)
+    logger.setLevel(level if isinstance(level, int) else logging.INFO)
+
+    resolved_path = log_path or os.getenv("BLUESTOCK_LOG_PATH") or "logs/bluestock.log"
+    path = Path(resolved_path)
     path.parent.mkdir(parents=True, exist_ok=True)
 
     fmt = logging.Formatter("%(asctime)s | %(levelname)s | %(name)s | %(message)s")

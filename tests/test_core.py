@@ -123,5 +123,38 @@ def test_data_access_and_metrics_core(tmp_path):
             pd.DataFrame([{"month": "2026-11", "sip_inflow_crore": 25000.0, "active_sip_accounts_crore": 9.8, "new_sip_accounts_lakh": 60.0, "sip_aum_lakh_crore": 13.5, "yoy_growth_pct": 42.0}]),
         ) == 1
         assert len(data.load_macro_sip_inflows(con)) == 1
+        assert db.check_integrity(con) == []
     finally:
         con.close()
+
+
+def test_config_env_overrides_and_architecture_boundaries(tmp_path, monkeypatch):
+    import pathlib
+    import re
+
+    from bluestock.config import load_config
+
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "BLUESTOCK_DB_PATH=tmp_from_dotenv.db\nBLUESTOCK_MODEL_DIR=custom_models\nBLUESTOCK_LOG_LEVEL=DEBUG\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("BLUESTOCK_DB_PATH", "tmp_from_env.db")
+    monkeypatch.setenv("BLUESTOCK_RISK_FREE_RATE", "0.072")
+    monkeypatch.delenv("BLUESTOCK_MODEL_DIR", raising=False)
+    monkeypatch.delenv("BLUESTOCK_LOG_LEVEL", raising=False)
+
+    cfg = load_config("config.yaml", env_file=env_file)
+    assert cfg.db_path == "tmp_from_env.db"
+    assert cfg.risk_free_rate == pytest.approx(0.072)
+    assert cfg.model_dir == "custom_models"
+    assert cfg.log_level == "DEBUG"
+
+    monkeypatch.setenv("BLUESTOCK_RISK_FREE_RATE", "0.95")
+    with pytest.raises(ValueError, match="BLUESTOCK_RISK_FREE_RATE"):
+        load_config("config.yaml", env_file=env_file)
+
+    for p in pathlib.Path("app").rglob("*.py"):
+        txt = p.read_text(encoding="utf-8")
+        assert not re.search(r"\bfrom scripts\b|\bimport scripts\b", txt), f"UI layer imports CLI scripts in {p}"
+        assert not re.search(r"\bsqlite3\b|\bread_sql\b|\.execute\(", txt), f"UI layer runs SQL directly in {p}"
