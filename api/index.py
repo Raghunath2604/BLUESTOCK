@@ -310,7 +310,7 @@ def list_funds(
     horizon: int = Query(default=36, ge=12, le=60),
     category: str = Query(default="All"),
     search: str = Query(default=""),
-    limit: int = Query(default=120, ge=1, le=500),
+    limit: int = Query(default=250, ge=1, le=500),
 ) -> dict[str, Any]:
     snap = _get_snapshot()
     summaries = [_fund_summary_for_horizon(f, horizon) for f in snap.get("funds", [])]
@@ -325,27 +325,64 @@ def list_funds(
 
 
 @app.get("/api/funds/{fund_id}")
-def fund_detail(fund_id: int, horizon: int = Query(default=36, ge=12, le=60), months: int = Query(default=36, ge=6, le=240)) -> dict[str, Any]:
+def fund_detail(fund_id: int, horizon: int = Query(default=36, ge=12, le=60), months: int = Query(default=36, ge=0, le=360)) -> dict[str, Any]:
+    import datetime as dt
+
     snap = _get_snapshot()
     f = snap["_by_id"].get(int(fund_id))
     if not f:
         raise HTTPException(status_code=404, detail=f"Fund {fund_id} not found")
     pred = (f.get("horizons") or {}).get(str(horizon)) or {}
-    curve = f.get("fund_curve", [])
-    bm_curve = f.get("benchmark_curve", [])
-    if months < 36 and len(curve) > 6:
-        keep = max(4, int(len(curve) * months / 36.0))
-        curve = curve[-keep:]
-        b0 = float(curve[0]["value"]) or 100.0
-        curve = [{"date": c["date"], "value": round(c["value"] / b0 * 100.0, 2)} for c in curve]
-        if len(bm_curve) >= keep:
-            bm_curve = bm_curve[-keep:]
-            bb0 = float(bm_curve[0]["value"]) or 100.0
-            bm_curve = [{"date": c["date"], "value": round(c["value"] / bb0 * 100.0, 2)} for c in bm_curve]
+    full_curve = f.get("fund_curve", [])
+    full_bm = f.get("benchmark_curve", [])
+
+    def _slice_rebased(pts: list[dict[str, Any]], m_win: int) -> list[dict[str, Any]]:
+        if not pts:
+            return []
+        if m_win <= 0:
+            sub = pts
+        else:
+            last_d = dt.date.fromisoformat(pts[-1]["date"])
+            cutoff = (last_d - dt.timedelta(days=round(m_win * 30.4375))).isoformat()
+            sub = [p for p in pts if p["date"] >= cutoff]
+            if len(sub) < 2:
+                sub = pts[-min(len(pts), 6):]
+        base = float(sub[0].get("nav") or sub[0]["value"]) or 100.0
+        return [
+            {
+                "date": p["date"],
+                "value": round(float(p.get("nav") or p["value"]) / base * 100.0, 2),
+                "nav": p.get("nav"),
+            }
+            for p in sub
+        ]
+
+    curve = _slice_rebased(full_curve, int(months))
+    bm_curve = _slice_rebased(full_bm, int(months))
+
+    latest_pt = full_curve[-1] if full_curve else None
+    start_pt = curve[0] if curve else None
+    win_ret = None
+    if curve and len(curve) >= 2 and curve[0]["value"] > 0:
+        win_ret = float(curve[-1]["value"]) / float(curve[0]["value"]) - 1.0
+    bm_ret = None
+    if bm_curve and len(bm_curve) >= 2 and bm_curve[0]["value"] > 0:
+        bm_ret = float(bm_curve[-1]["value"]) / float(bm_curve[0]["value"]) - 1.0
+
+    nav_stats = {
+        "latest_nav": latest_pt.get("nav") if latest_pt else None,
+        "latest_date": latest_pt["date"] if latest_pt else None,
+        "window_start_nav": start_pt.get("nav") if start_pt else None,
+        "window_start_date": start_pt["date"] if start_pt else None,
+        "total_daily_rows": int(f.get("total_daily_rows") or len(full_curve)),
+        "window_return_pct": win_ret,
+        "bm_window_return_pct": bm_ret,
+    }
 
     return _clean_json(
         {
             "fund_id": int(fund_id),
+            "nav_stats": nav_stats,
             "risk_summary": f.get("risk_summary", {}),
             "fund_curve": curve,
             "benchmark_curve": bm_curve,

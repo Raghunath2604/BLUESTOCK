@@ -1,6 +1,7 @@
 export interface CurvePoint {
   date: string;
   value: number;
+  nav?: number | null;
 }
 
 export interface FundSummary {
@@ -148,6 +149,15 @@ export interface FundExplanation {
 
 export interface FundDetailResponse {
   fund_id: number;
+  nav_stats?: {
+    latest_nav: number | null;
+    latest_date: string | null;
+    window_start_nav: number | null;
+    window_start_date: string | null;
+    total_daily_rows: number;
+    window_return_pct: number | null;
+    bm_window_return_pct: number | null;
+  };
   risk_summary: {
     ret_1y: number | null;
     ret_3y: number | null;

@@ -130,10 +130,11 @@ def test_api_end_to_end_endpoints_and_validation(tmp_path, monkeypatch):
     assert st_f == 200 and body_f["total"] == 1
     fid = body_f["funds"][0]["fund_id"]
 
-    st_d, body_d = _asgi_request(fast, "GET", f"/api/funds/{fid}", "horizon=36&months=36")
+    st_d, body_d = _asgi_request(fast, "GET", f"/api/funds/{fid}", "horizon=36&months=0")
     assert st_d == 200
     assert body_d["fund_id"] == fid
-    assert len(body_d["fund_curve"]) >= 10
+    assert len(body_d["fund_curve"]) >= 10 and body_d["fund_curve"][-1]["nav"] > 0
+    assert body_d["nav_stats"]["latest_nav"] > 0 and body_d["nav_stats"]["total_daily_rows"] >= 1000
     assert "model_signals" in body_d["explanation"] and "historical_facts" in body_d["explanation"]
 
     st_404, _ = _asgi_request(fast, "GET", "/api/funds/999999")

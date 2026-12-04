@@ -24,6 +24,13 @@ docker-compose.yml
 *.db
 *.sqlite
 *.joblib
+# Environment, secrets & OS files (secrets belong in Vercel Project Env Vars)
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# Build artifacts & local caches
 frontend/node_modules/
 frontend/dist/
 *.tsbuildinfo

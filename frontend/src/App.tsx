@@ -29,6 +29,7 @@ export function App() {
   const { scrollYProgress } = useScroll();
 
   const [horizon, setHorizon] = useState<number>(36);
+  const [chartMonths, setChartMonths] = useState<number>(36);
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [funds, setFunds] = useState<FundSummary[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
@@ -101,7 +102,7 @@ export function App() {
     let active = true;
     setLoadingDetail(true);
 
-    fetchFundDetail(selectedFundId, horizon, 36)
+    fetchFundDetail(selectedFundId, horizon, chartMonths)
       .then((res) => {
         if (active) setFundDetail(res);
       })
@@ -115,7 +116,7 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [selectedFundId, horizon]);
+  }, [selectedFundId, horizon, chartMonths]);
 
   // 3. Re-optimize custom or default portfolio basket & run Monte Carlo simulation live
   const portfolioIdsKey = portfolioIds.join(",");
@@ -283,6 +284,8 @@ export function App() {
             fundDetail={fundDetail}
             loadingDetail={loadingDetail}
             horizon={horizon}
+            chartMonths={chartMonths}
+            onChartMonthsChange={setChartMonths}
           />
 
           <FundComparisonSection

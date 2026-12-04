@@ -1,12 +1,16 @@
+import { useRef, useState } from "react";
 import { motion } from "framer-motion";
 import type { CurvePoint, FundDriver, MacroSipPoint } from "../types";
 import { formatInr } from "../api";
+
+export type ChartScaleMode = "lumpsum" | "nav" | "index";
 
 interface DualCurveProps {
   primary: CurvePoint[];
   secondary: CurvePoint[];
   primaryLabel: string;
   secondaryLabel: string;
+  mode?: ChartScaleMode;
   height?: number;
 }
 
@@ -15,13 +19,17 @@ export function RebasedDualCurve({
   secondary,
   primaryLabel,
   secondaryLabel,
-  height = 200,
+  mode = "lumpsum",
+  height = 228,
 }: DualCurveProps) {
-  const width = 620;
-  const padL = 42;
+  const width = 640;
+  const padL = 56;
   const padR = 14;
-  const padT = 14;
+  const padT = 16;
   const padB = 26;
+
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
   if (!primary.length) {
     return (
@@ -43,25 +51,33 @@ export function RebasedDualCurve({
     );
   }
 
+  const getMetricVal = (pt: CurvePoint) => {
+    if (mode === "nav") return pt.nav ?? pt.value;
+    if (mode === "lumpsum") return Math.round(100000 * (pt.value / 100));
+    return pt.value;
+  };
+
+  const showSecondary = mode !== "nav" && secondary.length > 0;
   const allVals = [
-    ...primary.map((p) => p.value),
-    ...secondary.map((p) => p.value),
+    ...primary.map(getMetricVal),
+    ...(showSecondary ? secondary.map(getMetricVal) : []),
   ];
   const minVal = Math.min(...allVals) * 0.96;
   const maxVal = Math.max(...allVals) * 1.03;
-  const span = Math.max(maxVal - minVal, 1);
+  const span = Math.max(maxVal - minVal, 1e-4);
 
   const toCoords = (pts: CurvePoint[]) => {
     const n = Math.max(pts.length - 1, 1);
     return pts.map((p, idx) => {
+      const val = getMetricVal(p);
       const x = padL + (idx / n) * (width - padL - padR);
-      const y = padT + (1 - (p.value - minVal) / span) * (height - padT - padB);
-      return { x, y, date: p.date, value: p.value };
+      const y = padT + (1 - (val - minVal) / span) * (height - padT - padB);
+      return { x, y, date: p.date, value: val, rebased: p.value, nav: p.nav ?? null };
     });
   };
 
   const pCoords = toCoords(primary);
-  const sCoords = toCoords(secondary);
+  const sCoords = showSecondary ? toCoords(secondary) : [];
   const toPath = (coords: Array<{ x: number; y: number }>) =>
     coords.map((c, idx) => `${idx === 0 ? "M" : "L"} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(" ");
 
@@ -72,21 +88,43 @@ export function RebasedDualCurve({
       ? `${pPath} L ${pCoords[pCoords.length - 1].x.toFixed(1)} ${(height - padB).toFixed(1)} L ${pCoords[0].x.toFixed(1)} ${(height - padB).toFixed(1)} Z`
       : "";
 
+  const fmtTick = (v: number) => {
+    if (mode === "lumpsum") return formatInr(v, true).replace("₹", "₹");
+    if (mode === "nav") return `₹${v >= 100 ? Math.round(v) : v.toFixed(1)}`;
+    return Math.round(v).toString();
+  };
+
   const ticks = [0, 0.5, 1].map((t) => {
     const v = minVal + (1 - t) * span;
     const y = padT + t * (height - padT - padB);
-    return { y, label: Math.round(v).toString() };
+    return { y, label: fmtTick(v) };
   });
 
   const firstDate = primary[0]?.date?.slice(0, 7) ?? "";
   const midDate = primary[Math.floor(primary.length / 2)]?.date?.slice(0, 7) ?? "";
   const lastDate = primary[primary.length - 1]?.date?.slice(0, 7) ?? "";
 
-  const latestPrimary = primary[primary.length - 1]?.value;
-  const latestSecondary = secondary[secondary.length - 1]?.value;
+  const activeIndex = hoverIdx !== null && pCoords[hoverIdx] ? hoverIdx : pCoords.length - 1;
+  const activePt = pCoords[activeIndex];
+  const secMatch = sCoords.length
+    ? sCoords[Math.min(Math.round((activeIndex / Math.max(pCoords.length - 1, 1)) * (sCoords.length - 1)), sCoords.length - 1)]
+    : null;
+
+  const pctChange = activePt ? activePt.rebased - 100 : 0;
+
+  const updateHoverFromClientX = (clientX: number) => {
+    const el = svgRef.current;
+    if (!el || pCoords.length < 2) return;
+    const rect = el.getBoundingClientRect();
+    const relX = ((clientX - rect.left) / Math.max(rect.width, 1)) * width;
+    const plotW = Math.max(width - padL - padR, 1);
+    const ratio = Math.min(1, Math.max(0, (relX - padL) / plotW));
+    setHoverIdx(Math.round(ratio * (pCoords.length - 1)));
+  };
 
   return (
     <div>
+      {/* Interactive Scrub HUD Header */}
       <div
         style={{
           display: "flex",
@@ -94,38 +132,56 @@ export function RebasedDualCurve({
           alignItems: "center",
           flexWrap: "wrap",
           gap: 10,
-          marginBottom: 8,
+          marginBottom: 10,
+          padding: "8px 11px",
+          background: "#f4f7ff",
+          border: "1px solid #dbe4fb",
+          borderRadius: 10,
           fontSize: 12,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
-            <span style={{ width: 10, height: 3, background: "#2147b8", borderRadius: 2 }} />
-            {primaryLabel}
-            {latestPrimary !== undefined && (
-              <span className="font-mono-num" style={{ color: "#2147b8" }}>
-                ({latestPrimary.toFixed(1)})
-              </span>
-            )}
+        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+          <span className="font-mono-num" style={{ fontWeight: 700, color: "var(--ink)" }}>
+            {activePt.date}
           </span>
-          {secondary.length > 0 && (
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--muted)" }}>
-              <span style={{ width: 10, height: 2, background: "#94a3b8", borderRadius: 2 }} />
-              {secondaryLabel}
-              {latestSecondary !== undefined && (
-                <span className="font-mono-num">({latestSecondary.toFixed(1)})</span>
-              )}
+          {activePt.nav !== null && (
+            <span className="font-mono-num" style={{ color: "#2147b8", fontWeight: 700 }}>
+              NAV: ₹{activePt.nav.toFixed(2)}
             </span>
           )}
+          <span className="font-mono-num" style={{ fontWeight: 700, color: pctChange >= 0 ? "var(--gain)" : "var(--loss)" }}>
+            {mode === "lumpsum"
+              ? `₹1L -> ${formatInr(activePt.value, false)}`
+              : `${primaryLabel}: ${fmtTick(activePt.value)}`}{" "}
+            ({pctChange >= 0 ? "+" : ""}
+            {pctChange.toFixed(1)}%)
+          </span>
         </div>
-        <span style={{ color: "var(--muted)", fontSize: 11 }}>Rebased to 100 at window start</span>
+
+        {showSecondary && secMatch && (
+          <div className="font-mono-num" style={{ color: "var(--muted)", fontSize: 11.5 }}>
+            {secondaryLabel}:{" "}
+            <strong style={{ color: "#475569" }}>
+              {mode === "lumpsum" ? formatInr(secMatch.value, false) : secMatch.value.toFixed(1)}
+            </strong>{" "}
+            ({secMatch.rebased - 100 >= 0 ? "+" : ""}
+            {(secMatch.rebased - 100).toFixed(1)}%)
+          </div>
+        )}
       </div>
 
       <svg
+        ref={svgRef}
         viewBox={`0 0 ${width} ${height}`}
-        style={{ width: "100%", height: "auto", display: "block" }}
+        style={{ width: "100%", height: "auto", display: "block", cursor: "crosshair", touchAction: "pan-y" }}
         role="img"
-        aria-label={`${primaryLabel} vs ${secondaryLabel} growth trajectory`}
+        aria-label={`${primaryLabel} vs ${secondaryLabel} interactive AMFI growth trajectory`}
+        onMouseMove={(e) => updateHoverFromClientX(e.clientX)}
+        onMouseLeave={() => setHoverIdx(null)}
+        onTouchMove={(e) => {
+          if (e.touches[0]) updateHoverFromClientX(e.touches[0].clientX);
+        }}
+        onTouchEnd={() => setHoverIdx(null)}
       >
         <defs>
           <linearGradient id="bsDualArea" x1="0" y1="0" x2="0" y2="1">
@@ -169,16 +225,50 @@ export function RebasedDualCurve({
           />
         )}
         <motion.path
-          key={pPath.slice(0, 24)}
+          key={`${mode}-${primaryLabel}-${primary.length}-${primary[0]?.date}`}
           d={pPath}
           fill="none"
           stroke="#2147b8"
           strokeWidth="2.6"
           strokeLinecap="round"
-          initial={{ opacity: 0.25 }}
+          initial={{ opacity: 0.3 }}
           animate={{ opacity: 1 }}
-          transition={{ duration: 0.45, ease: "easeOut" }}
+          transition={{ duration: 0.35, ease: "easeOut" }}
         />
+
+        {/* Interactive Crosshair & Marker Dots */}
+        {activePt && (
+          <g pointerEvents="none">
+            <line
+              x1={activePt.x}
+              x2={activePt.x}
+              y1={padT}
+              y2={height - padB}
+              stroke="#2147b8"
+              strokeOpacity="0.4"
+              strokeWidth="1.2"
+              strokeDasharray="3 3"
+            />
+            {secMatch && (
+              <circle
+                cx={secMatch.x}
+                cy={secMatch.y}
+                r="4"
+                fill="#ffffff"
+                stroke="#64748b"
+                strokeWidth="2"
+              />
+            )}
+            <circle
+              cx={activePt.x}
+              cy={activePt.y}
+              r="5.2"
+              fill="#2147b8"
+              stroke="#ffffff"
+              strokeWidth="2"
+            />
+          </g>
+        )}
 
         {[
           { x: padL, label: firstDate, anchor: "start" as const },

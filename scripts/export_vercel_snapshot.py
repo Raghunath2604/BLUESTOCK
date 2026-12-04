@@ -178,20 +178,23 @@ def export_snapshot(
 
             risk_sum = metrics.fund_risk_summary(f_ser, b_ser, rf=cfg.risk_free_rate)
             bt_sum, _ = sip.historical_sip_backtest(f_ser, monthly_amount=15000.0)
-            fund_curve = _downsample_rebased(f_ser, months=36, max_points=60)
+            fund_curve = _downsample_rebased(f_ser, months=0, max_points=120)
             bm_curve: list[dict[str, Any]] = []
             if b_ser is not None and not f_ser.empty:
-                f_sub = metrics.slice_calendar_window(f_ser, months=36)
-                b_al = b_ser.reindex(f_sub.index).ffill().dropna()
+                b_al = b_ser.reindex(f_ser.index).ffill().dropna()
                 if len(b_al) >= 2:
-                    step = max(1, len(b_al) // 60)
+                    step = max(1, len(b_al) // 120)
                     b_pts = b_al.iloc[::step]
                     if b_pts.index[-1] != b_al.index[-1]:
                         b_pts = pd.concat([b_pts, b_al.iloc[[-1]]])
                     b0 = float(b_pts.iloc[0])
                     if b0 > 0:
                         bm_curve = [
-                            {"date": idx.strftime("%Y-%m-%d"), "value": round(float(val) / b0 * 100.0, 2)}
+                            {
+                                "date": idx.strftime("%Y-%m-%d"),
+                                "value": round(float(val) / b0 * 100.0, 2),
+                                "nav": round(float(val), 2),
+                            }
                             for idx, val in b_pts.items()
                         ]
 
@@ -235,6 +238,7 @@ def export_snapshot(
                     "sharpe_12m": row36.get("sharpe_12m"),
                     "calmar_3y": row36.get("calmar_3y"),
                     "risk_summary": risk_sum,
+                    "total_daily_rows": len(f_ser),
                     "fund_curve": fund_curve,
                     "benchmark_curve": bm_curve,
                     "historical_sip_backtest": bt_sum.to_dict("records") if not bt_sum.empty else [],

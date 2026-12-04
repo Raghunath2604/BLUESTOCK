@@ -27,7 +27,7 @@ export function fetchOverview(horizon = 36): Promise<OverviewResponse> {
 }
 
 export function fetchFunds(horizon = 36, search = ""): Promise<{ funds: FundSummary[]; categories: string[]; total: number }> {
-  const params = new URLSearchParams({ horizon: String(horizon), limit: "120" });
+  const params = new URLSearchParams({ horizon: String(horizon), limit: "250" });
   if (search) params.set("search", search);
   return apiFetch(`/api/funds?${params.toString()}`);
 }

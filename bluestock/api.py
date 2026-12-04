@@ -115,7 +115,7 @@ def _get_market_bundle(db_path: str, horizon: int = 36) -> dict[str, Any]:
 
 
 def _downsample_rebased(series: pd.Series, months: int | None = 36, max_points: int = 90) -> list[dict[str, Any]]:
-    sub = metrics.slice_calendar_window(series, months=months)
+    sub = series.dropna() if (months is None or int(months) <= 0) else metrics.slice_calendar_window(series, months=months)
     if len(sub) < 2:
         return []
     step = max(1, len(sub) // max_points)
@@ -126,7 +126,11 @@ def _downsample_rebased(series: pd.Series, months: int | None = 36, max_points: 
     if base <= 0:
         return []
     return [
-        {"date": idx.strftime("%Y-%m-%d"), "value": round(float(val) / base * 100.0, 2)}
+        {
+            "date": idx.strftime("%Y-%m-%d"),
+            "value": round(float(val) / base * 100.0, 2),
+            "nav": round(float(val), 4),
+        }
         for idx, val in pts.items()
     ]
 
@@ -349,7 +353,7 @@ def create_app() -> FastAPI:
         horizon: int = Query(default=36, ge=12, le=60),
         category: str = Query(default="All"),
         search: str = Query(default=""),
-        limit: int = Query(default=100, ge=1, le=500),
+        limit: int = Query(default=250, ge=1, le=500),
     ) -> dict[str, Any]:
         cfg = load_config_safe()
         bundle = _get_market_bundle(cfg.db_path, horizon=horizon)
@@ -395,7 +399,7 @@ def create_app() -> FastAPI:
         return _clean_json_val({"funds": rows, "categories": cats, "total": len(work)})
 
     @api.get("/api/funds/{fund_id}")
-    def fund_detail(fund_id: int, horizon: int = Query(default=36, ge=12, le=60), months: int = Query(default=36, ge=6, le=240)) -> dict[str, Any]:
+    def fund_detail(fund_id: int, horizon: int = Query(default=36, ge=12, le=60), months: int = Query(default=36, ge=0, le=360)) -> dict[str, Any]:
         cfg = load_config_safe()
         bundle = _get_market_bundle(cfg.db_path, horizon=horizon)
         scr = bundle["screener"]
@@ -426,27 +430,42 @@ def create_app() -> FastAPI:
 
         exp_bundle = explain.explain_fund(row, risk_summary=risk_sum, drivers=drivers, champ_meta=champ)
 
-        # Align fund and benchmark series over selected look-back window
-        f_sub = metrics.slice_calendar_window(f_ser, months=months)
-        fund_curve = _downsample_rebased(f_ser, months=months, max_points=80)
+        # Align fund and benchmark series over selected look-back window (months=0 -> MAX available history)
+        f_sub = f_ser if int(months) <= 0 else metrics.slice_calendar_window(f_ser, months=months)
+        fund_curve = _downsample_rebased(f_ser, months=months, max_points=110)
         bm_curve: list[dict[str, Any]] = []
         if b_ser is not None and not f_sub.empty:
             b_aligned = b_ser.reindex(f_sub.index).ffill().dropna()
             if len(b_aligned) >= 2:
-                step = max(1, len(b_aligned) // 80)
+                step = max(1, len(b_aligned) // 110)
                 b_pts = b_aligned.iloc[::step]
                 if b_pts.index[-1] != b_aligned.index[-1]:
                     b_pts = pd.concat([b_pts, b_aligned.iloc[[-1]]])
                 b0 = float(b_pts.iloc[0])
                 if b0 > 0:
                     bm_curve = [
-                        {"date": idx.strftime("%Y-%m-%d"), "value": round(float(val) / b0 * 100.0, 2)}
+                        {
+                            "date": idx.strftime("%Y-%m-%d"),
+                            "value": round(float(val) / b0 * 100.0, 2),
+                            "nav": round(float(val), 2),
+                        }
                         for idx, val in b_pts.items()
                     ]
+
+        nav_stats = {
+            "latest_nav": round(float(f_ser.iloc[-1]), 4) if len(f_ser) else None,
+            "latest_date": f_ser.index[-1].strftime("%Y-%m-%d") if len(f_ser) else None,
+            "window_start_nav": round(float(f_sub.iloc[0]), 4) if len(f_sub) else None,
+            "window_start_date": f_sub.index[0].strftime("%Y-%m-%d") if len(f_sub) else None,
+            "total_daily_rows": len(f_ser),
+            "window_return_pct": (float(f_sub.iloc[-1]) / float(f_sub.iloc[0]) - 1.0) if (len(f_sub) >= 2 and float(f_sub.iloc[0]) > 0) else None,
+            "bm_window_return_pct": (float(bm_curve[-1]["value"]) / float(bm_curve[0]["value"]) - 1.0) if len(bm_curve) >= 2 else None,
+        }
 
         return _clean_json_val(
             {
                 "fund_id": int(fund_id),
+                "nav_stats": nav_stats,
                 "risk_summary": risk_sum,
                 "fund_curve": fund_curve,
                 "benchmark_curve": bm_curve,
