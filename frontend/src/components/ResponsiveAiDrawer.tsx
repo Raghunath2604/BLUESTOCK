@@ -43,10 +43,10 @@ export function ResponsiveAiDrawer({
     }
   }, [turns, open, thinking]);
 
-  const lastEngine = [...turns].reverse().find((t) => t.answer?.ai_engine)?.answer?.ai_engine;
+  const lastTurn = [...turns].reverse().find((t) => t.answer?.ai_engine)?.answer;
   const engineLabel =
-    lastEngine && lastEngine !== "bluestock-quant"
-      ? `${lastEngine} · Verified`
+    lastTurn?.ai_engine && lastTurn.ai_engine !== "bluestock-quant"
+      ? `Gemini Live (${lastTurn.ai_engine})`
       : `Bluestock Quant · ${horizon}m lens`;
 
   const starterChips = [
@@ -213,8 +213,26 @@ export function ResponsiveAiDrawer({
                     </div>
                   ) : (
                     <div key={turn.id} className="bs-ai-assistant-card">
-                      <div style={{ fontWeight: 700, fontSize: 14.5, color: "var(--ink)", marginBottom: 6 }}>
-                        {turn.answer?.headline}
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, marginBottom: 6 }}>
+                        <div style={{ fontWeight: 700, fontSize: 14.5, color: "var(--ink)" }}>
+                          {turn.answer?.headline}
+                        </div>
+                        {turn.answer?.ai_engine && (
+                          <span
+                            className="font-mono-num"
+                            style={{
+                              fontSize: 10,
+                              fontWeight: 700,
+                              padding: "2px 6px",
+                              borderRadius: 99,
+                              flexShrink: 0,
+                              background: turn.answer.ai_engine !== "bluestock-quant" ? "#e3f5f1" : "#eef3ff",
+                              color: turn.answer.ai_engine !== "bluestock-quant" ? "#0d826f" : "#2147b8",
+                            }}
+                          >
+                            {turn.answer.ai_engine !== "bluestock-quant" ? "Gemini Live" : "Quant Engine"}
+                          </span>
+                        )}
                       </div>
                       <p style={{ margin: "0 0 10px 0", fontSize: 13, lineHeight: 1.55, color: "#334155" }}>
                         {turn.answer?.summary}

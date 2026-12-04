@@ -209,6 +209,7 @@ def create_app() -> FastAPI:
         return Response(content=svg, media_type="image/svg+xml")
 
     @api.get("/api/health")
+    @api.get("/health", include_in_schema=False)
     def health() -> dict[str, Any]:
         cfg = load_config_safe()
         bundle = _get_market_bundle(cfg.db_path)
@@ -432,12 +433,12 @@ def create_app() -> FastAPI:
 
         # Align fund and benchmark series over selected look-back window (months=0 -> MAX available history)
         f_sub = f_ser if int(months) <= 0 else metrics.slice_calendar_window(f_ser, months=months)
-        fund_curve = _downsample_rebased(f_ser, months=months, max_points=110)
+        fund_curve = _downsample_rebased(f_ser, months=months, max_points=300)
         bm_curve: list[dict[str, Any]] = []
         if b_ser is not None and not f_sub.empty:
             b_aligned = b_ser.reindex(f_sub.index).ffill().dropna()
             if len(b_aligned) >= 2:
-                step = max(1, len(b_aligned) // 110)
+                step = max(1, len(b_aligned) // 300)
                 b_pts = b_aligned.iloc[::step]
                 if b_pts.index[-1] != b_aligned.index[-1]:
                     b_pts = pd.concat([b_pts, b_aligned.iloc[[-1]]])
@@ -452,6 +453,26 @@ def create_app() -> FastAPI:
                         for idx, val in b_pts.items()
                     ]
 
+        # Build actual recent daily NAV ledger (latest 90 trading sessions straight from SQLite)
+        tail_ser = f_ser.tail(91)
+        bm_tail = b_ser.reindex(tail_ser.index).ffill() if b_ser is not None and not tail_ser.empty else None
+        recent_daily_navs: list[dict[str, Any]] = []
+        if len(tail_ser) >= 2:
+            prev_vals = tail_ser.shift(1)
+            for idx, nav_v in tail_ser.iloc[1:].items():
+                prev_v = prev_vals.loc[idx]
+                dpct = (float(nav_v) / float(prev_v) - 1.0) if (pd.notna(prev_v) and float(prev_v) > 0) else None
+                bm_v = float(bm_tail.loc[idx]) if (bm_tail is not None and pd.notna(bm_tail.loc[idx])) else None
+                recent_daily_navs.append(
+                    {
+                        "date": idx.strftime("%Y-%m-%d"),
+                        "nav": round(float(nav_v), 4),
+                        "daily_pct": round(dpct, 6) if dpct is not None else None,
+                        "bm_close": round(bm_v, 2) if bm_v is not None else None,
+                    }
+                )
+            recent_daily_navs.reverse()
+
         nav_stats = {
             "latest_nav": round(float(f_ser.iloc[-1]), 4) if len(f_ser) else None,
             "latest_date": f_ser.index[-1].strftime("%Y-%m-%d") if len(f_ser) else None,
@@ -465,10 +486,12 @@ def create_app() -> FastAPI:
         return _clean_json_val(
             {
                 "fund_id": int(fund_id),
+                "scheme_code": row.get("scheme_code"),
                 "nav_stats": nav_stats,
                 "risk_summary": risk_sum,
                 "fund_curve": fund_curve,
                 "benchmark_curve": bm_curve,
+                "recent_daily_navs": recent_daily_navs,
                 "rolling_1y": roll_df.tail(36).to_dict("records") if not roll_df.empty else [],
                 "historical_sip_backtest": bt_sum.to_dict("records") if not bt_sum.empty else [],
                 "drivers": drivers[:10],
@@ -684,7 +707,7 @@ def create_app() -> FastAPI:
     def compare_funds(
         ids: str = Query(..., description="Comma-separated 2 to 4 fund IDs"),
         horizon: int = Query(default=36, ge=12, le=60),
-        months: int = Query(default=36, ge=6, le=120),
+        months: int = Query(default=36, ge=0, le=360),
     ) -> dict[str, Any]:
         parsed = []
         for tok in ids.split(","):
@@ -733,11 +756,17 @@ def create_app() -> FastAPI:
                 }
             )
 
-        # Common overlapping curve window rebased to 100
-        aligned = pd.concat({fid: metrics.slice_calendar_window(s, months=months) for fid, s in series_map.items()}, axis=1).dropna()
+        # Common overlapping curve window rebased to 100 (months=0 -> MAX overlap)
+        aligned = pd.concat(
+            {
+                fid: (s.dropna() if int(months) <= 0 else metrics.slice_calendar_window(s, months=months))
+                for fid, s in series_map.items()
+            },
+            axis=1,
+        ).dropna()
         curves: dict[str, list[dict[str, Any]]] = {}
         if len(aligned) >= 2:
-            step = max(1, len(aligned) // 70)
+            step = max(1, len(aligned) // 220)
             pts = aligned.iloc[::step]
             if pts.index[-1] != aligned.index[-1]:
                 pts = pd.concat([pts, aligned.iloc[[-1]]])
@@ -749,7 +778,7 @@ def create_app() -> FastAPI:
                 ]
         else:
             for fid in valid_ids:
-                curves[str(fid)] = _downsample_rebased(series_map[fid], months=months, max_points=70)
+                curves[str(fid)] = _downsample_rebased(series_map[fid], months=months, max_points=220)
 
         m_ret = data.monthly_returns(nav, valid_ids).tail(60).dropna()
         corr_matrix: list[list[float]] = []
@@ -795,7 +824,10 @@ def create_app() -> FastAPI:
 
         @api.get("/")
         def spa_index():
-            return FileResponse(str(dist_dir / "index.html"))
+            return FileResponse(
+                str(dist_dir / "index.html"),
+                headers={"Cache-Control": "no-store, no-cache, must-revalidate", "Pragma": "no-cache"},
+            )
 
     return api
 

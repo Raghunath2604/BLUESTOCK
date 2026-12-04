@@ -178,12 +178,12 @@ def export_snapshot(
 
             risk_sum = metrics.fund_risk_summary(f_ser, b_ser, rf=cfg.risk_free_rate)
             bt_sum, _ = sip.historical_sip_backtest(f_ser, monthly_amount=15000.0)
-            fund_curve = _downsample_rebased(f_ser, months=0, max_points=120)
+            fund_curve = _downsample_rebased(f_ser, months=0, max_points=180)
             bm_curve: list[dict[str, Any]] = []
             if b_ser is not None and not f_ser.empty:
                 b_al = b_ser.reindex(f_ser.index).ffill().dropna()
                 if len(b_al) >= 2:
-                    step = max(1, len(b_al) // 120)
+                    step = max(1, len(b_al) // 180)
                     b_pts = b_al.iloc[::step]
                     if b_pts.index[-1] != b_al.index[-1]:
                         b_pts = pd.concat([b_pts, b_al.iloc[[-1]]])

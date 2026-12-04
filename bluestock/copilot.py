@@ -11,6 +11,7 @@ import json
 import math
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -38,7 +39,10 @@ def _get_gemini_api_key() -> str:
 def _synthesize_with_gemini(question: str, verified: dict[str, Any], api_key: str) -> dict[str, Any]:
     """Optionally refine summary/bullets with Gemini constrained strictly to verified metrics."""
     primary = os.getenv("BLUESTOCK_GEMINI_MODEL", "gemini-flash-lite-latest").strip() or "gemini-flash-lite-latest"
-    candidates = [primary] if primary == "gemini-3.5-flash-lite" else [primary, "gemini-3.5-flash-lite"]
+    candidates: list[str] = []
+    for m in (primary, "gemini-3.5-flash-lite", "gemini-flash-latest"):
+        if m and m not in candidates:
+            candidates.append(m)
     compact_ctx = {
         "intent": verified.get("intent"),
         "headline": verified.get("headline"),
@@ -77,31 +81,48 @@ def _synthesize_with_gemini(question: str, verified: dict[str, Any], api_key: st
 
     for model in candidates:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        req = urllib.request.Request(
-            url,
-            data=body,
-            headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=8.5) as resp:
-                raw = json.loads(resp.read().decode("utf-8"))
-            text = str(raw["candidates"][0]["content"]["parts"][0]["text"]).strip()
-            if text.startswith("```"):
-                text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.DOTALL).strip()
-            parsed = json.loads(text)
-            if isinstance(parsed, dict) and parsed.get("summary"):
-                return {
-                    **verified,
-                    "ai_engine": model,
-                    "headline": str(parsed.get("headline") or verified["headline"]),
-                    "summary": str(parsed["summary"]),
-                    "bullets": [str(b) for b in (parsed.get("bullets") or verified["bullets"])][:4],
-                    "follow_ups": [str(f) for f in (parsed.get("follow_ups") or verified["follow_ups"])][:3],
-                }
-        except (urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError, TypeError):
-            continue
-    return {**verified, "ai_engine": "bluestock-quant"}
+        for attempt in range(2):
+            req = urllib.request.Request(
+                url,
+                data=body,
+                headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=8.5) as resp:
+                    raw = json.loads(resp.read().decode("utf-8"))
+                text = str(raw["candidates"][0]["content"]["parts"][0]["text"]).strip()
+                if text.startswith("```"):
+                    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.DOTALL).strip()
+                parsed = json.loads(text)
+                if isinstance(parsed, dict) and parsed.get("summary"):
+                    return {
+                        **verified,
+                        "ai_engine": model,
+                        "ai_mode": "live-gemini",
+                        "gemini_configured": True,
+                        "headline": str(parsed.get("headline") or verified["headline"]),
+                        "summary": str(parsed["summary"]),
+                        "bullets": [str(b) for b in (parsed.get("bullets") or verified["bullets"])][:4],
+                        "follow_ups": [str(f) for f in (parsed.get("follow_ups") or verified["follow_ups"])][:3],
+                    }
+                break
+            except urllib.error.HTTPError as exc:
+                if exc.code in (429, 500, 502, 503, 504) and attempt == 0:
+                    time.sleep(0.35)
+                    continue
+                break
+            except (urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError, TypeError):
+                if attempt == 0:
+                    time.sleep(0.25)
+                    continue
+                break
+    return {
+        **verified,
+        "ai_engine": "bluestock-quant",
+        "ai_mode": "quant-fallback",
+        "gemini_configured": True,
+    }
 
 
 def _fmt_pct(val: float | None, decimals: int = 1, signed: bool = False) -> str:
@@ -214,7 +235,12 @@ def answer_question(
     api_key = _get_gemini_api_key()
     if api_key:
         return _synthesize_with_gemini(question=question, verified=verified, api_key=api_key)
-    return {**verified, "ai_engine": "bluestock-quant"}
+    return {
+        **verified,
+        "ai_engine": "bluestock-quant",
+        "ai_mode": "quant-fallback",
+        "gemini_configured": False,
+    }
 
 
 def _deterministic_answer(

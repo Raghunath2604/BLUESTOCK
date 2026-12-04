@@ -77,7 +77,7 @@ export function Navbar({ activeFunds, maxNavDate, apiOnline, onOpenAi }: NavbarP
           <a href="#intelligence">Clear Math</a>
           <a href="#portfolio">Optimizer</a>
           <a href="#sip-planner">SIP Solver</a>
-          <a href="#frames">16 Frames</a>
+          <a href="#frames">16 Modules</a>
         </nav>
 
         <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
@@ -117,8 +117,8 @@ export function Navbar({ activeFunds, maxNavDate, apiOnline, onOpenAi }: NavbarP
               className="bs-btn-primary bs-nav-cta"
               style={{ padding: "8px 13px", fontSize: 13, whiteSpace: "nowrap" }}
             >
-              <span className="bs-cta-full">Explore 16 Screens</span>
-              <span className="bs-cta-short">Frames</span>
+              <span className="bs-cta-full">Explore 16 Modules</span>
+              <span className="bs-cta-short">Modules</span>
               <ArrowUpRight size={14} />
             </a>
           )}
@@ -150,7 +150,7 @@ export function Navbar({ activeFunds, maxNavDate, apiOnline, onOpenAi }: NavbarP
             <a href="#intelligence" onClick={() => setMenuOpen(false)}>Clear Math &amp; DQ</a>
             <a href="#portfolio" onClick={() => setMenuOpen(false)}>Portfolio Stress</a>
             <a href="#sip-planner" onClick={() => setMenuOpen(false)}>SIP Goal Solver</a>
-            <a href="#frames" onClick={() => setMenuOpen(false)}>16 Live Frames</a>
+            <a href="#frames" onClick={() => setMenuOpen(false)}>16 Live Modules</a>
           </motion.nav>
         )}
       </AnimatePresence>

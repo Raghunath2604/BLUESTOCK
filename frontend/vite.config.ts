@@ -18,6 +18,7 @@ export default defineConfig({
         manualChunks: {
           "three-vendor": ["three"],
           "motion-vendor": ["framer-motion"],
+          "charts-vendor": ["lightweight-charts"],
           "react-vendor": ["react", "react-dom", "lucide-react"],
         },
       },

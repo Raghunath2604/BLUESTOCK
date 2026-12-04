@@ -26,6 +26,7 @@ interface ShowcaseFrame {
   title: string;
   group: Exclude<FrameGroup, "All">;
   urlPath: string;
+  targetSection: string;
   headlineMetric: string;
   headlineLabel: string;
   subStats: Array<{ label: string; value: string }>;
@@ -65,7 +66,8 @@ export function UpdatedFramesGallery({
       num: "01",
       title: "Platform Entry & Thesis",
       group: "Intelligence",
-      urlPath: "/overview",
+      urlPath: "/api/overview",
+      targetSection: "#hero",
       headlineMetric: dq ? `${dq.active_funds} Funds` : "AMFI Live",
       headlineLabel: "Verified Direct Growth Universe",
       subStats: [
@@ -80,7 +82,8 @@ export function UpdatedFramesGallery({
       num: "02",
       title: "Executive Overview",
       group: "Intelligence",
-      urlPath: "/dashboard",
+      urlPath: "/api/overview",
+      targetSection: "#hero",
       headlineMetric: nifty500 ? formatPct(nifty500.cagr_3y, 1, true) : "—",
       headlineLabel: `${nifty500?.name ?? "NIFTY 500"} 3Y CAGR`,
       subStats: [
@@ -95,7 +98,8 @@ export function UpdatedFramesGallery({
       num: "03",
       title: "Mutual Fund Explorer",
       group: "Intelligence",
-      urlPath: "/explorer",
+      urlPath: "/api/funds",
+      targetSection: "#explorer",
       headlineMetric: dq ? `${dq.total_funds} Total` : "—",
       headlineLabel: "Search, Category & Sharpe Filters",
       subStats: [
@@ -110,7 +114,8 @@ export function UpdatedFramesGallery({
       num: "04",
       title: "Scheme Deep-Dive & Risk",
       group: "Intelligence",
-      urlPath: "/fund-detail",
+      urlPath: "/api/funds/{id}",
+      targetSection: "#explorer",
       headlineMetric: fundDetail ? formatPct(fundDetail.risk_summary.ret_3y, 1, true) : "—",
       headlineLabel: `${shortenSchemeName(selectedFund?.scheme_name, 22)} 3Y CAGR`,
       subStats: [
@@ -131,7 +136,8 @@ export function UpdatedFramesGallery({
       num: "05",
       title: "Prediction Center",
       group: "Intelligence",
-      urlPath: "/predictions",
+      urlPath: "/api/overview",
+      targetSection: "#hero",
       headlineMetric: modelMeta?.metrics.precision_top_decile != null
         ? formatPct(modelMeta.metrics.precision_top_decile, 1)
         : "—",
@@ -148,7 +154,8 @@ export function UpdatedFramesGallery({
       num: "06",
       title: "Explainable AI Drivers",
       group: "Intelligence",
-      urlPath: "/explainability",
+      urlPath: "/api/funds/{id}",
+      targetSection: "#intelligence",
       headlineMetric: `${fundDetail?.drivers?.length ?? 0} Drivers`,
       headlineLabel: "Feature Impact vs Peer Median",
       subStats: [
@@ -168,7 +175,8 @@ export function UpdatedFramesGallery({
       num: "07",
       title: "6-Model Audit Matrix",
       group: "Governance",
-      urlPath: "/model-audit",
+      urlPath: "/api/overview",
+      targetSection: "#intelligence",
       headlineMetric: `${modelMeta?.model_comparison?.length ?? 0} Families`,
       headlineLabel: modelMeta?.model_family ?? "Calibrated Champion",
       subStats: [
@@ -186,7 +194,8 @@ export function UpdatedFramesGallery({
       num: "08",
       title: "Real-NAV SIP Backtester",
       group: "Intelligence",
-      urlPath: "/sip-backtest",
+      urlPath: "/api/funds/{id}",
+      targetSection: "#explorer",
       headlineMetric: firstSip ? formatPct(firstSip.xirr, 1, true) : "—",
       headlineLabel: `${firstSip?.horizon_y ?? 3}Y Realized SIP XIRR`,
       subStats: [
@@ -201,7 +210,8 @@ export function UpdatedFramesGallery({
       num: "09",
       title: "SLSQP Portfolio Optimizer",
       group: "Portfolio & Risk",
-      urlPath: "/optimizer",
+      urlPath: "/api/portfolio/optimize",
+      targetSection: "#portfolio",
       headlineMetric: sug ? formatPct(sug.ret, 1, true) : "—",
       headlineLabel: "Expected Annualized Return",
       subStats: [
@@ -216,7 +226,8 @@ export function UpdatedFramesGallery({
       num: "10",
       title: "Concentration & TER Lens",
       group: "Portfolio & Risk",
-      urlPath: "/diversification",
+      urlPath: "/api/portfolio/optimize",
+      targetSection: "#portfolio",
       headlineMetric: portfolio ? `Eff N ${portfolio.diversification.effective_n.toFixed(2)}` : "—",
       headlineLabel: `Grade ${portfolio?.explanation.diversification_summary.grade ?? "—"} Diversification`,
       subStats: [
@@ -237,7 +248,8 @@ export function UpdatedFramesGallery({
       num: "11",
       title: "2,500-Path Monte Carlo",
       group: "Portfolio & Risk",
-      urlPath: "/monte-carlo",
+      urlPath: "/api/portfolio/optimize",
+      targetSection: "#portfolio",
       headlineMetric: sim ? formatInr(sim.terminal_median, true) : "—",
       headlineLabel: "5Y Median Simulated Corpus",
       subStats: [
@@ -252,7 +264,8 @@ export function UpdatedFramesGallery({
       num: "12",
       title: "Historical Shock Stress",
       group: "Portfolio & Risk",
-      urlPath: "/stress-testing",
+      urlPath: "/api/portfolio/optimize",
+      targetSection: "#portfolio",
       headlineMetric: sim ? formatPct(sim.max_dd_p95, 1) : "—",
       headlineLabel: "95th-Pctile Peak Drawdown",
       subStats: [
@@ -267,7 +280,8 @@ export function UpdatedFramesGallery({
       num: "13",
       title: "Goal Step-Up SIP Planner",
       group: "Portfolio & Risk",
-      urlPath: "/sip-planner",
+      urlPath: "/api/sip/plan",
+      targetSection: "#sip-planner",
       headlineMetric: "CPI Real",
       headlineLabel: "Inflation-Adjusted Corpus Solver",
       subStats: [
@@ -282,7 +296,8 @@ export function UpdatedFramesGallery({
       num: "14",
       title: "AMFI Macro SIP Flows",
       group: "Governance",
-      urlPath: "/macro-flows",
+      urlPath: "/api/overview",
+      targetSection: "#intelligence",
       headlineMetric: macroLatest ? `₹${macroLatest.sip_inflow_crore.toLocaleString("en-IN")} Cr` : "—",
       headlineLabel: macroLatest ? `Official ${macroLatest.month} Inflow` : "Macro Flow Tracker",
       subStats: [
@@ -300,7 +315,8 @@ export function UpdatedFramesGallery({
       num: "15",
       title: "Q1–Q11 Data Quality Gate",
       group: "Governance",
-      urlPath: "/data-quality",
+      urlPath: "/api/health",
+      targetSection: "#intelligence",
       headlineMetric: dq ? `${dq.nav_rows.toLocaleString("en-IN")}` : "—",
       headlineLabel: "Verified Daily NAV Rows",
       subStats: [
@@ -313,9 +329,10 @@ export function UpdatedFramesGallery({
     {
       id: "reports",
       num: "16",
-      title: "Reports, Methodology & Export",
+      title: "Peer Comparator & Export",
       group: "Governance",
-      urlPath: "/reports-methodology",
+      urlPath: "/api/compare",
+      targetSection: "#compare",
       headlineMetric: "SQLite WAL",
       headlineLabel: "Transparent Audit & Downloads",
       subStats: [
@@ -336,17 +353,17 @@ export function UpdatedFramesGallery({
       <div className="container-max">
         <div className="bs-section-header" style={{ marginBottom: 28 }}>
           <span className="bs-eyebrow bs-eyebrow-light">
-            Updated Project Frames · 16 Live Screens
+            16 Live Analytical Modules · Direct SQLite &amp; API Feeds
           </span>
           <h2 className="bs-section-h2">
-            Every screen updated with{" "}
+            Every analytical module wired to{" "}
             <span className="font-serif" style={{ fontStyle: "italic", fontWeight: 500, color: "var(--cobalt)" }}>
-              real backend telemetry.
+              live backend endpoints.
             </span>
           </h2>
           <p className="bs-section-lead">
-            Explore the complete 16-frame Bluestock platform board — every card displays live
-            quantities computed from your SQLite database. Click any frame to inspect it.
+            Inspect live metrics computed directly from your AMFI SQLite repository. Click any module
+            to audit its API feed, jump straight to its live workbench above, or export data.
           </p>
         </div>
 
@@ -385,16 +402,11 @@ export function UpdatedFramesGallery({
               onClick={() => setActiveFrame(frame)}
               className="bs-frame-card"
             >
-              <div className="bs-frame-browser-bar">
-                <div className="bs-frame-dots">
-                  <span />
-                  <span />
-                  <span />
-                </div>
-                <span className="font-mono-num" style={{ fontSize: 10, color: "rgba(255,255,255,0.72)" }}>
-                  {frame.num} · {frame.urlPath}
+              <div className="bs-frame-module-bar">
+                <span className="font-mono-num" style={{ fontSize: 11, fontWeight: 700, color: "var(--cobalt)" }}>
+                  MOD {frame.num} · {frame.urlPath}
                 </span>
-                <Maximize2 size={11} color="rgba(255,255,255,0.65)" />
+                <Maximize2 size={12} color="#64748b" />
               </div>
 
               <div style={{ padding: "14px 15px 16px 15px", flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 10 }}>
@@ -498,7 +510,7 @@ export function UpdatedFramesGallery({
               >
                 <div>
                   <div className="font-mono-num" style={{ fontSize: 11.5, color: "#93b4ff" }}>
-                    FRAME {activeFrame.num} · bluestock{activeFrame.urlPath}
+                    MODULE {activeFrame.num} · Live API {activeFrame.urlPath}
                   </div>
                   <h3 style={{ margin: "3px 0 0 0", fontSize: 20, fontWeight: 700 }}>
                     {activeFrame.title}
@@ -563,6 +575,14 @@ export function UpdatedFramesGallery({
                     Powered by live SQLite &amp; AMFI telemetry.
                   </span>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <a
+                      href={activeFrame.targetSection}
+                      onClick={() => setActiveFrame(null)}
+                      className="bs-btn-secondary"
+                      style={{ borderColor: "var(--rule)" }}
+                    >
+                      <span>Jump to Live Workbench</span>
+                    </a>
                     <button
                       type="button"
                       onClick={() => downloadFundsCsv(funds, horizon)}

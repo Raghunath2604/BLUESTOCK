@@ -119,6 +119,8 @@ def test_api_end_to_end_endpoints_and_validation(tmp_path, monkeypatch):
 
     st_h, body_h = _asgi_request(fast, "GET", "/api/health")
     assert st_h == 200 and body_h["status"] == "ok" and body_h["active_funds"] == 3
+    st_h2, body_h2 = _asgi_request(fast, "GET", "/health")
+    assert st_h2 == 200 and body_h2["status"] == "ok"
 
     st_o, body_o = _asgi_request(fast, "GET", "/api/overview", "horizon=36")
     assert st_o == 200
@@ -133,7 +135,9 @@ def test_api_end_to_end_endpoints_and_validation(tmp_path, monkeypatch):
     st_d, body_d = _asgi_request(fast, "GET", f"/api/funds/{fid}", "horizon=36&months=0")
     assert st_d == 200
     assert body_d["fund_id"] == fid
+    assert body_d["scheme_code"] == "101"
     assert len(body_d["fund_curve"]) >= 10 and body_d["fund_curve"][-1]["nav"] > 0
+    assert len(body_d["recent_daily_navs"]) >= 30 and body_d["recent_daily_navs"][0]["nav"] > 0
     assert body_d["nav_stats"]["latest_nav"] > 0 and body_d["nav_stats"]["total_daily_rows"] >= 1000
     assert "model_signals" in body_d["explanation"] and "historical_facts" in body_d["explanation"]
 
@@ -167,7 +171,7 @@ def test_api_end_to_end_endpoints_and_validation(tmp_path, monkeypatch):
     )
     assert st_sip == 200 and body_sip["required_monthly_sip"] > 0 and len(body_sip["schedule"]) == 15
 
-    st_cmp, body_cmp = _asgi_request(fast, "GET", "/api/compare", f"ids={all_ids[0]},{all_ids[1]}&horizon=36")
+    st_cmp, body_cmp = _asgi_request(fast, "GET", "/api/compare", f"ids={all_ids[0]},{all_ids[1]}&horizon=36&months=0")
     assert st_cmp == 200 and len(body_cmp["funds"]) == 2 and len(body_cmp["correlation"]) == 2
 
     st_ai, body_ai = _asgi_request(
@@ -213,8 +217,10 @@ def test_vercel_serverless_api_end_to_end(monkeypatch):
     )
     assert st_opt == 200 and sum(a["weight"] for a in opt_body["allocations"]) == pytest.approx(1.0, abs=1e-4)
 
-    st_cmp, cmp_body = _asgi_request(vercel_api.app, "GET", "/api/compare", f"ids={ids[0]},{ids[1]}")
+    st_cmp, cmp_body = _asgi_request(vercel_api.app, "GET", "/api/compare", f"ids={ids[0]},{ids[1]}&months=0")
     assert st_cmp == 200 and len(cmp_body["funds"]) == 2
+    st_vd, vd_body = _asgi_request(vercel_api.app, "GET", f"/api/funds/{ids[0]}", "horizon=36&months=0")
+    assert st_vd == 200 and len(vd_body["recent_daily_navs"]) >= 10 and vd_body["scheme_code"]
 
     st_ai, ai_body = _asgi_request(
         vercel_api.app,

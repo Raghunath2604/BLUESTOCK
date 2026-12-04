@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { Plus, ShieldAlert, Smartphone, Sparkles, Tablet, X } from "lucide-react";
+import { Layers, Plus, ShieldAlert, Sparkles, TrendingUp, X } from "lucide-react";
 import { formatInr, formatPct, shortenSchemeName } from "../api";
 import type { FundSummary, PortfolioOptimizeResponse } from "../types";
 import { MonteCarloFanSvg } from "./SvgCharts";
@@ -286,17 +286,17 @@ export function OptimizerAndMobileSection({
           </div>
         </div>
 
-        {/* Tablet + Mobile Device Mockup Pair */}
+        {/* Portfolio Optimizer Matrix + Monte Carlo Stress Projection */}
         <div className="bs-device-pair">
-          {/* Left: Tablet Mockup (Optimizer Weights & Stress Tests) */}
+          {/* Left: SLSQP Optimizer Matrix & Stress Table */}
           <motion.div
-            className="bs-tablet-frame"
+            className="bs-studio-panel"
             initial={{ opacity: 0, y: 24 }}
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true }}
             transition={{ duration: 0.55 }}
           >
-            <div className="bs-tablet-screen">
+            <div>
               <div
                 style={{
                   display: "flex",
@@ -309,8 +309,8 @@ export function OptimizerAndMobileSection({
                   marginBottom: 14,
                 }}
               >
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <Tablet size={16} color="#2147b8" />
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <Layers size={16} color="#2147b8" />
                   <strong style={{ fontSize: 15 }}>Portfolio Optimizer Matrix</strong>
                   <span className="bs-pill" style={{ background: "#eef3ff", color: "var(--cobalt)" }}>
                     Grade {portfolio?.explanation.diversification_summary.grade ?? "—"} ·{" "}
@@ -448,16 +448,16 @@ export function OptimizerAndMobileSection({
             </div>
           </motion.div>
 
-          {/* Right: Mobile Mockup (3,000-Path Monte Carlo Cone) */}
+          {/* Right: Live 2,500-Path Block-Bootstrap Stress Projection */}
           <motion.div
-            className="bs-phone-frame"
+            className="bs-studio-panel"
+            style={{ background: "#ffffff" }}
             initial={{ opacity: 0, y: 30 }}
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true }}
             transition={{ duration: 0.6, delay: 0.1 }}
           >
-            <div className="bs-phone-notch" />
-            <div className="bs-phone-screen">
+            <div>
               <div
                 style={{
                   display: "flex",
@@ -466,8 +466,8 @@ export function OptimizerAndMobileSection({
                   marginBottom: 10,
                 }}
               >
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, fontWeight: 700, color: "var(--cobalt)" }}>
-                  <Smartphone size={13} /> 5Y Stress Cone
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 700, color: "var(--cobalt)" }}>
+                  <TrendingUp size={15} /> 5Y Monte Carlo Stress Fan
                 </span>
                 <span
                   className="bs-pill font-mono-num"

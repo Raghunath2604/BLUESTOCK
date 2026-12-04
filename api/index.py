@@ -248,6 +248,7 @@ def favicon() -> Response:
 
 
 @app.get("/api/health")
+@app.get("/health", include_in_schema=False)
 def health() -> dict[str, Any]:
     snap = _get_snapshot()
     dq = snap.get("dq", {})
@@ -379,13 +380,35 @@ def fund_detail(fund_id: int, horizon: int = Query(default=36, ge=12, le=60), mo
         "bm_window_return_pct": bm_ret,
     }
 
+    bm_by_date = {p["date"]: p.get("nav") for p in bm_curve}
+    recent_daily_navs: list[dict[str, Any]] = []
+    if len(full_curve) >= 2:
+        tail_pts = full_curve[-91:]
+        for idx in range(1, len(tail_pts)):
+            cur = tail_pts[idx]
+            prev = tail_pts[idx - 1]
+            c_nav = cur.get("nav")
+            p_nav = prev.get("nav")
+            dpct = (float(c_nav) / float(p_nav) - 1.0) if (c_nav and p_nav and float(p_nav) > 0) else None
+            recent_daily_navs.append(
+                {
+                    "date": cur["date"],
+                    "nav": c_nav,
+                    "daily_pct": round(dpct, 6) if dpct is not None else None,
+                    "bm_close": bm_by_date.get(cur["date"]),
+                }
+            )
+        recent_daily_navs.reverse()
+
     return _clean_json(
         {
             "fund_id": int(fund_id),
+            "scheme_code": f.get("scheme_code"),
             "nav_stats": nav_stats,
             "risk_summary": f.get("risk_summary", {}),
             "fund_curve": curve,
             "benchmark_curve": bm_curve,
+            "recent_daily_navs": recent_daily_navs,
             "historical_sip_backtest": f.get("historical_sip_backtest", []),
             "drivers": pred.get("drivers", []),
             "explanation": pred.get("explanation", {}),
@@ -397,9 +420,10 @@ def fund_detail(fund_id: int, horizon: int = Query(default=36, ge=12, le=60), mo
 def compare_funds(
     ids: str = Query(...),
     horizon: int = Query(default=36, ge=12, le=60),
-    months: int = Query(default=36, ge=6, le=120),
+    months: int = Query(default=36, ge=0, le=360),
 ) -> dict[str, Any]:
-    del months  # Snapshot stores aligned 36m curves ready for peer comparison
+    import datetime as dt
+
     snap = _get_snapshot()
     parsed = []
     for tok in ids.split(","):
@@ -435,7 +459,21 @@ def compare_funds(
                 "max_dd_5y": rs.get("max_dd_5y"),
             }
         )
-        curves[str(fid)] = f.get("fund_curve", [])
+        pts = f.get("fund_curve", [])
+        if int(months) > 0 and pts:
+            last_d = dt.date.fromisoformat(pts[-1]["date"])
+            cutoff = (last_d - dt.timedelta(days=round(int(months) * 30.4375))).isoformat()
+            sliced = [p for p in pts if p["date"] >= cutoff]
+            if len(sliced) >= 2:
+                pts = sliced
+        if pts:
+            base = float(pts[0].get("nav") or pts[0]["value"]) or 100.0
+            curves[str(fid)] = [
+                {"date": p["date"], "value": round(float(p.get("nav") or p["value"]) / base * 100.0, 2)}
+                for p in pts
+            ]
+        else:
+            curves[str(fid)] = []
 
     dates = mr.get("dates", [])
     overlap_idx = [

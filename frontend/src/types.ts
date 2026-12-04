@@ -147,8 +147,16 @@ export interface FundExplanation {
   assumptions: string[];
 }
 
+export interface DailyNavRow {
+  date: string;
+  nav: number | null;
+  daily_pct: number | null;
+  bm_close: number | null;
+}
+
 export interface FundDetailResponse {
   fund_id: number;
+  scheme_code?: string | null;
   nav_stats?: {
     latest_nav: number | null;
     latest_date: string | null;
@@ -158,6 +166,7 @@ export interface FundDetailResponse {
     window_return_pct: number | null;
     bm_window_return_pct: number | null;
   };
+  recent_daily_navs?: DailyNavRow[];
   risk_summary: {
     ret_1y: number | null;
     ret_3y: number | null;
@@ -310,6 +319,8 @@ export interface AiMetricPill {
 export interface AiAnswerResponse {
   intent: string;
   ai_engine?: string;
+  ai_mode?: "live-gemini" | "quant-fallback" | string;
+  gemini_configured?: boolean;
   headline: string;
   summary: string;
   key_metrics: AiMetricPill[];
