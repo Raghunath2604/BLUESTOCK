@@ -164,3 +164,58 @@ def test_api_end_to_end_endpoints_and_validation(tmp_path, monkeypatch):
         payload={"goal": 20000000, "annual_return": 0.12, "years": 15, "step_up": 0.05, "inflation": 0.06, "goal_in_today_money": True},
     )
     assert st_sip == 200 and body_sip["required_monthly_sip"] > 0 and len(body_sip["schedule"]) == 15
+
+    st_cmp, body_cmp = _asgi_request(fast, "GET", "/api/compare", f"ids={all_ids[0]},{all_ids[1]}&horizon=36")
+    assert st_cmp == 200 and len(body_cmp["funds"]) == 2 and len(body_cmp["correlation"]) == 2
+
+    st_ai, body_ai = _asgi_request(
+        fast,
+        "POST",
+        "/api/ai/ask",
+        payload={"question": "Calculate monthly SIP for ₹1 Cr in 12 years with 8% step-up", "horizon": 36, "selected_fund_id": fid, "portfolio_result": body_opt},
+    )
+    assert st_ai == 200 and body_ai["intent"] == "sip_plan" and len(body_ai["key_metrics"]) >= 2
+
+    st_ai2, body_ai2 = _asgi_request(
+        fast,
+        "POST",
+        "/api/ai/ask",
+        payload={"question": "How does my active portfolio perform in Crash?", "horizon": 36, "selected_fund_id": fid, "portfolio_result": body_opt},
+    )
+    assert st_ai2 == 200 and body_ai2["intent"] == "portfolio_stress"
+
+
+def test_vercel_serverless_api_end_to_end():
+    import importlib
+    from pathlib import Path
+
+    snap_path = Path("api/snapshot.json.gz")
+    if not snap_path.exists():
+        pytest.skip("Snapshot not exported in minimal test environment")
+
+    vercel_api = importlib.import_module("api.index")
+    st_h, h_body = _asgi_request(vercel_api.app, "GET", "/api/health")
+    assert st_h == 200 and h_body["status"] == "ok" and h_body["active_funds"] > 0
+
+    st_o, o_body = _asgi_request(vercel_api.app, "GET", "/api/overview", "horizon=36")
+    assert st_o == 200 and len(o_body["top_picks"]) >= 4
+
+    ids = o_body["default_portfolio_ids"]
+    st_opt, opt_body = _asgi_request(
+        vercel_api.app,
+        "POST",
+        "/api/portfolio/optimize",
+        payload={"fund_ids": ids, "objective": "risk_parity", "scenario": "crash", "step_up": 0.1},
+    )
+    assert st_opt == 200 and sum(a["weight"] for a in opt_body["allocations"]) == pytest.approx(1.0, abs=1e-4)
+
+    st_cmp, cmp_body = _asgi_request(vercel_api.app, "GET", "/api/compare", f"ids={ids[0]},{ids[1]}")
+    assert st_cmp == 200 and len(cmp_body["funds"]) == 2
+
+    st_ai, ai_body = _asgi_request(
+        vercel_api.app,
+        "POST",
+        "/api/ai/ask",
+        payload={"question": "Is the model overfitting?", "horizon": 36},
+    )
+    assert st_ai == 200 and ai_body["intent"] == "model_audit"

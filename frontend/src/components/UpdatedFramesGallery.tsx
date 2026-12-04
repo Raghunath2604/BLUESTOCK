@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowUpRight, Maximize2, X } from "lucide-react";
-import { formatInr, formatPct, shortenSchemeName } from "../api";
+import { ArrowUpRight, Download, Maximize2, X } from "lucide-react";
+import { downloadFundsCsv, formatInr, formatPct, shortenSchemeName } from "../api";
 import type {
   FundDetailResponse,
   FundSummary,
@@ -11,6 +11,7 @@ import type {
 
 interface UpdatedFramesGalleryProps {
   overview: OverviewResponse | null;
+  funds: FundSummary[];
   selectedFund: FundSummary | null;
   fundDetail: FundDetailResponse | null;
   portfolio: PortfolioOptimizeResponse | null;
@@ -33,6 +34,7 @@ interface ShowcaseFrame {
 
 export function UpdatedFramesGallery({
   overview,
+  funds,
   selectedFund,
   fundDetail,
   portfolio,
@@ -40,6 +42,11 @@ export function UpdatedFramesGallery({
 }: UpdatedFramesGalleryProps) {
   const [groupFilter, setGroupFilter] = useState<FrameGroup>("All");
   const [activeFrame, setActiveFrame] = useState<ShowcaseFrame | null>(null);
+
+  const isLocalHost =
+    typeof window !== "undefined" &&
+    (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
+  const terminalUrl = import.meta.env.VITE_STREAMLIT_URL || (isLocalHost ? "http://localhost:8501" : "");
 
   const modelMeta = overview?.models?.[String(horizon)];
   const dq = overview?.dq;
@@ -228,7 +235,7 @@ export function UpdatedFramesGallery({
     {
       id: "montecarlo",
       num: "11",
-      title: "3,000-Path Monte Carlo",
+      title: "2,500-Path Monte Carlo",
       group: "Portfolio & Risk",
       urlPath: "/monte-carlo",
       headlineMetric: sim ? formatInr(sim.terminal_median, true) : "—",
@@ -553,17 +560,30 @@ export function UpdatedFramesGallery({
 
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
                   <span style={{ fontSize: 12, color: "var(--muted)" }}>
-                    Powered by live SQLite telemetry via FastAPI &amp; Streamlit Workbench.
+                    Powered by live SQLite &amp; AMFI telemetry.
                   </span>
-                  <a
-                    href="http://localhost:8501"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="bs-btn-primary"
-                  >
-                    <span>Open 16-Screen Terminal</span>
-                    <ArrowUpRight size={15} />
-                  </a>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      onClick={() => downloadFundsCsv(funds, horizon)}
+                      className="bs-btn-secondary"
+                      style={{ borderColor: "var(--rule)" }}
+                    >
+                      <Download size={14} />
+                      <span>Export Universe CSV</span>
+                    </button>
+                    {terminalUrl && (
+                      <a
+                        href={terminalUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="bs-btn-primary"
+                      >
+                        <span>Open 16-Screen Terminal</span>
+                        <ArrowUpRight size={15} />
+                      </a>
+                    )}
+                  </div>
                 </div>
               </div>
             </motion.div>

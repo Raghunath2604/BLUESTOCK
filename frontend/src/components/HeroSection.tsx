@@ -1,14 +1,19 @@
-import { ArrowDownRight, ArrowUpRight, ShieldCheck, Sparkles, TrendingUp } from "lucide-react";
+import { Suspense, lazy, useState } from "react";
+import { ArrowDownRight, ArrowUpRight, Send, ShieldCheck, Sparkles, TrendingUp } from "lucide-react";
 import { motion } from "framer-motion";
-import { HeroCanvas } from "./HeroCanvas";
 import { formatPct, shortenSchemeName } from "../api";
 import type { OverviewResponse } from "../types";
+
+const LazyHeroCanvas = lazy(() =>
+  import("./HeroCanvas").then((mod) => ({ default: mod.HeroCanvas }))
+);
 
 interface HeroSectionProps {
   overview: OverviewResponse | null;
   horizon: number;
   onHorizonChange: (h: number) => void;
   loadingOverview: boolean;
+  onAskAi: (question?: string) => void;
 }
 
 const HORIZONS = [12, 24, 36, 60];
@@ -18,7 +23,9 @@ export function HeroSection({
   horizon,
   onHorizonChange,
   loadingOverview,
+  onAskAi,
 }: HeroSectionProps) {
+  const [quickPrompt, setQuickPrompt] = useState("");
   const modelMeta = overview?.models?.[String(horizon)];
   const topPicks = overview?.top_picks?.slice(0, 4) ?? [];
   const nifty500 = overview?.benchmarks?.find((b) => b.name.toUpperCase().includes("NIFTY 500"))
@@ -26,7 +33,9 @@ export function HeroSection({
 
   return (
     <section id="hero" className="bs-hero-band">
-      <HeroCanvas />
+      <Suspense fallback={null}>
+        <LazyHeroCanvas />
+      </Suspense>
 
       <div className="container-max bs-hero-inner">
         <motion.div
@@ -56,7 +65,7 @@ export function HeroSection({
           transition={{ duration: 0.6, delay: 0.12 }}
         >
           Bluestock connects verified daily AMFI NAV histories, walk-forward ML probabilities,
-          explainable drivers, and 3,000-path block-bootstrap stress tests — live from SQLite.
+          explainable drivers, and 2,500-path block-bootstrap stress tests — live from SQLite.
         </motion.p>
 
         <motion.div
@@ -101,6 +110,33 @@ export function HeroSection({
             })}
           </div>
         </motion.div>
+
+        {/* Inline Responsive AI Copilot Bar */}
+        <motion.form
+          onSubmit={(e) => {
+            e.preventDefault();
+            onAskAi(quickPrompt.trim() || "Why does my top pick rank #1 and what are its risks?");
+            setQuickPrompt("");
+          }}
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.55, delay: 0.22 }}
+          className="bs-hero-ai-form"
+        >
+          <Sparkles size={16} color="#93c5fd" style={{ flexShrink: 0 }} />
+          <input
+            type="text"
+            value={quickPrompt}
+            onChange={(e) => setQuickPrompt(e.target.value)}
+            placeholder="Ask Bluestock AI: 'Monthly SIP for ₹1 Cr in 12 yrs?' or 'Crash-test my basket'"
+            aria-label="Ask Bluestock AI"
+            className="bs-hero-ai-input"
+          />
+          <button type="submit" className="bs-hero-ai-submit">
+            <span>Ask AI</span>
+            <Send size={13} />
+          </button>
+        </motion.form>
 
         <div className="bs-hero-showcase">
           {/* Left Floating Telemetry Rail */}

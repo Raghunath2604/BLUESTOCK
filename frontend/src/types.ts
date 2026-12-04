@@ -266,3 +266,43 @@ export interface SipPlanResponse {
     real_value: number;
   }>;
 }
+
+export interface CompareFundRow {
+  fund_id: number;
+  scheme_name: string;
+  category: string;
+  rank: number | null;
+  prob_outperform: number | null;
+  expense_ratio: number | null;
+  ret_1y: number | null;
+  ret_3y: number | null;
+  ret_5y: number | null;
+  sharpe_1y: number | null;
+  sortino_1y: number | null;
+  calmar_3y: number | null;
+  alpha_1y: number | null;
+  max_dd_5y: number | null;
+}
+
+export interface FundCompareResponse {
+  funds: CompareFundRow[];
+  curves: Record<string, CurvePoint[]>;
+  correlation: number[][];
+  horizon: number;
+}
+
+export interface AiMetricPill {
+  label: string;
+  value: string;
+  tag: "Fact" | "Signal" | "Assumption" | string;
+}
+
+export interface AiAnswerResponse {
+  intent: string;
+  headline: string;
+  summary: string;
+  key_metrics: AiMetricPill[];
+  bullets: string[];
+  follow_ups: string[];
+  disclaimer: string;
+}

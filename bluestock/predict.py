@@ -117,7 +117,7 @@ def save_predictions(con: sqlite3.Connection, scores: pd.DataFrame) -> int:
 def explain_fund_drivers(model, row_df: pd.DataFrame, feature_stats: dict[str, dict[str, float]] | None = None) -> list[dict[str, float | str]]:
     """Compute per-feature perturbation impact (in percentage points) relative to training medians."""
     feat_cols = list(getattr(model, "feature_names_in_", [c for c in FEATURES if c in row_df.columns]))
-    base_prob = float(model.predict_proba(row_df[feat_cols])[:, 1][0])
+    base_df = row_df[feat_cols].iloc[[0]]
     medians = {c: (feature_stats[c]["median"] if feature_stats and c in feature_stats else 0.0) for c in feat_cols}
 
     labels_map = {
@@ -140,13 +140,23 @@ def explain_fund_drivers(model, row_df: pd.DataFrame, feature_stats: dict[str, d
         "sip_xirr_3y": "3-year SIP XIRR",
     }
 
-    drivers = []
+    rows_to_score = [base_df]
     for col in feat_cols:
-        alt = row_df[feat_cols].copy()
+        alt = base_df.copy()
         alt[col] = medians[col]
-        alt_prob = float(model.predict_proba(alt)[:, 1][0])
-        delta_pts = (base_prob - alt_prob) * 100.0
-        drivers.append({"feature": col, "label": labels_map.get(col, col), "impact_pts": round(delta_pts, 1)})
+        rows_to_score.append(alt)
+    batch = pd.concat(rows_to_score, ignore_index=True)
+    probs = model.predict_proba(batch)[:, 1]
+    base_prob = float(probs[0])
+
+    drivers = [
+        {
+            "feature": col,
+            "label": labels_map.get(col, col),
+            "impact_pts": round((base_prob - float(probs[idx + 1])) * 100.0, 1),
+        }
+        for idx, col in enumerate(feat_cols)
+    ]
 
     drivers.sort(key=lambda d: abs(float(d["impact_pts"])), reverse=True)
     return drivers

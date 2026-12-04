@@ -1,6 +1,23 @@
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, Download } from "lucide-react";
+import { downloadFundsCsv } from "../api";
+import type { FundSummary } from "../types";
 
-export function DisclosuresFooter({ maxNavDate }: { maxNavDate?: string | null }) {
+const isLocalHost =
+  typeof window !== "undefined" &&
+  (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
+
+const TERMINAL_URL = import.meta.env.VITE_STREAMLIT_URL || (isLocalHost ? "http://localhost:8501" : "");
+
+export function DisclosuresFooter({
+  maxNavDate,
+  funds,
+  horizon,
+}: {
+  maxNavDate?: string | null;
+  funds: FundSummary[];
+  horizon: number;
+}) {
+  const apiDocsUrl = `${import.meta.env.VITE_API_BASE || ""}/api/docs`;
   return (
     <footer
       style={{
@@ -50,25 +67,37 @@ export function DisclosuresFooter({ maxNavDate }: { maxNavDate?: string | null }
           </div>
 
           <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+            <button
+              type="button"
+              onClick={() => downloadFundsCsv(funds, horizon)}
+              disabled={!funds.length}
+              className="bs-btn-secondary"
+              style={{ background: "rgba(255,255,255,0.08)", color: "#ffffff", borderColor: "rgba(255,255,255,0.2)" }}
+            >
+              <Download size={14} />
+              <span>Export CSV</span>
+            </button>
             <a
-              href="http://127.0.0.1:8000/docs"
+              href={apiDocsUrl}
               target="_blank"
               rel="noreferrer"
               className="bs-btn-secondary"
               style={{ background: "rgba(255,255,255,0.08)", color: "#ffffff", borderColor: "rgba(255,255,255,0.2)" }}
             >
-              <span>FastAPI Docs</span>
+              <span>API Docs</span>
               <ArrowUpRight size={14} />
             </a>
-            <a
-              href="http://localhost:8501"
-              target="_blank"
-              rel="noreferrer"
-              className="bs-btn-primary"
-            >
-              <span>Launch Full Terminal</span>
-              <ArrowUpRight size={14} />
-            </a>
+            {TERMINAL_URL && (
+              <a
+                href={TERMINAL_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="bs-btn-primary"
+              >
+                <span>Launch Full Terminal</span>
+                <ArrowUpRight size={14} />
+              </a>
+            )}
           </div>
         </div>
 

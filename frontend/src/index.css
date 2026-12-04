@@ -25,6 +25,8 @@
 
 html {
   scroll-behavior: smooth;
+  overflow-x: clip;
+  max-width: 100%;
 }
 
 body {
@@ -33,7 +35,8 @@ body {
   background-color: var(--paper);
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  overflow-x: clip;
+  max-width: 100%;
 }
 
 .font-serif {
@@ -50,6 +53,7 @@ body {
   max-width: 1240px;
   margin: 0 auto;
   padding: 0 24px;
+  min-width: 0;
 }
 
 /* Floating Navbar */
@@ -240,6 +244,8 @@ body {
   border: 1px solid var(--rule);
   border-radius: 14px;
   padding: 20px 22px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .bs-table {
@@ -268,8 +274,11 @@ body {
 }
 
 .bs-table-scroll {
+  display: block;
   width: 100%;
+  max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 @media (max-width: 920px) {

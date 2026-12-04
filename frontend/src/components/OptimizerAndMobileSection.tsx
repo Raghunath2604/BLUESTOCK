@@ -1,10 +1,13 @@
 import { motion } from "framer-motion";
-import { ShieldAlert, Smartphone, Tablet } from "lucide-react";
+import { Plus, ShieldAlert, Smartphone, Sparkles, Tablet, X } from "lucide-react";
 import { formatInr, formatPct, shortenSchemeName } from "../api";
-import type { PortfolioOptimizeResponse } from "../types";
+import type { FundSummary, PortfolioOptimizeResponse } from "../types";
 import { MonteCarloFanSvg } from "./SvgCharts";
 
 interface OptimizerAndMobileSectionProps {
+  funds: FundSummary[];
+  portfolioIds: number[];
+  onPortfolioIdsChange: (ids: number[]) => void;
   objective: string;
   onObjectiveChange: (obj: string) => void;
   scenario: string;
@@ -13,8 +16,11 @@ interface OptimizerAndMobileSectionProps {
   onStepUpChange: (val: number) => void;
   monthlySip: number;
   onMonthlySipChange: (val: number) => void;
+  goal: number;
+  onGoalChange: (val: number) => void;
   portfolio: PortfolioOptimizeResponse | null;
   loadingPortfolio: boolean;
+  onAskAiPortfolio: () => void;
 }
 
 const OBJECTIVES = [
@@ -32,6 +38,9 @@ const SCENARIOS = [
 ];
 
 export function OptimizerAndMobileSection({
+  funds,
+  portfolioIds,
+  onPortfolioIdsChange,
   objective,
   onObjectiveChange,
   scenario,
@@ -40,8 +49,11 @@ export function OptimizerAndMobileSection({
   onStepUpChange,
   monthlySip,
   onMonthlySipChange,
+  goal,
+  onGoalChange,
   portfolio,
   loadingPortfolio,
+  onAskAiPortfolio,
 }: OptimizerAndMobileSectionProps) {
   const sug = portfolio?.metrics.suggested;
   const rp = portfolio?.metrics.risk_parity;
@@ -49,6 +61,19 @@ export function OptimizerAndMobileSection({
   const sim = portfolio?.simulation;
   const div = portfolio?.diversification;
   const cost = portfolio?.cost_analysis;
+
+  const availableToAdd = funds.filter((f) => !portfolioIds.includes(f.fund_id) && !f.short_history);
+
+  const handleAddScheme = (idStr: string) => {
+    const id = Number(idStr);
+    if (!id || portfolioIds.includes(id) || portfolioIds.length >= 6) return;
+    onPortfolioIdsChange([...portfolioIds, id]);
+  };
+
+  const handleRemoveScheme = (id: number) => {
+    if (portfolioIds.length <= 2) return;
+    onPortfolioIdsChange(portfolioIds.filter((x) => x !== id));
+  };
 
   return (
     <section id="portfolio" className="bs-dark-band">
@@ -59,7 +84,7 @@ export function OptimizerAndMobileSection({
       <div className="container-max" style={{ position: "relative", zIndex: 2 }}>
         <div className="bs-section-header" style={{ color: "#ffffff", marginBottom: 34 }}>
           <span className="bs-eyebrow bs-eyebrow-dark">
-            SLSQP Portfolio Optimizer &amp; 3,000-Path Stress Engine
+            SLSQP Portfolio Optimizer &amp; 2,500-Path Stress Engine
           </span>
           <h2 className="bs-section-h2" style={{ color: "#ffffff" }}>
             Optimize constraints. <br />
@@ -72,6 +97,90 @@ export function OptimizerAndMobileSection({
             block-bootstrap Monte Carlo stress testing across Base, Bull, Bear, and Crash
             regimes.
           </p>
+        </div>
+
+        {/* Interactive Custom Basket Selector */}
+        <div className="bs-basket-bar">
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+            <span style={{ fontSize: 12, fontWeight: 700, color: "#93c5fd", marginRight: 4 }}>
+              Basket ({portfolioIds.length}/6):
+            </span>
+            {portfolioIds.map((fid) => {
+              const f = funds.find((x) => x.fund_id === fid);
+              return (
+                <span key={fid} className="bs-basket-chip">
+                  <span>{shortenSchemeName(f?.scheme_name ?? `Scheme #${fid}`, 24)}</span>
+                  {portfolioIds.length > 2 && (
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveScheme(fid)}
+                      aria-label={`Remove ${f?.scheme_name ?? fid} from basket`}
+                      style={{
+                        border: "none",
+                        background: "transparent",
+                        color: "rgba(255,255,255,0.75)",
+                        cursor: "pointer",
+                        padding: 0,
+                        display: "inline-flex",
+                      }}
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                </span>
+              );
+            })}
+          </div>
+
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, maxWidth: "100%", minWidth: 0 }}>
+            {portfolioIds.length < 6 && availableToAdd.length > 0 && (
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 6, maxWidth: "100%", minWidth: 0 }}>
+                <Plus size={14} color="#93c5fd" style={{ flexShrink: 0 }} />
+                <select
+                  aria-label="Add scheme to portfolio basket"
+                  value=""
+                  onChange={(e) => handleAddScheme(e.target.value)}
+                  className="bs-input"
+                  style={{ width: "min(235px, 100%)", maxWidth: "100%", minWidth: 0, fontSize: 12, padding: "6px 10px" }}
+                >
+                  <option value="">+ Add scheme to mix</option>
+                  {availableToAdd.slice(0, 50).map((f) => (
+                    <option key={f.fund_id} value={f.fund_id}>
+                      #{f.rank ?? "—"} {shortenSchemeName(f.scheme_name, 26)} ({f.category})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <select
+              aria-label="Portfolio simulation goal"
+              value={goal}
+              onChange={(e) => onGoalChange(Number(e.target.value))}
+              className="bs-input"
+              style={{ width: "auto", fontSize: 12, padding: "6px 10px" }}
+            >
+              <option value={1000000}>Goal: ₹10 L</option>
+              <option value={2000000}>Goal: ₹20 L</option>
+              <option value={5000000}>Goal: ₹50 L</option>
+              <option value={10000000}>Goal: ₹1 Cr</option>
+            </select>
+
+            <button
+              type="button"
+              onClick={onAskAiPortfolio}
+              className="bs-pill"
+              style={{
+                border: "1px solid rgba(169, 198, 255, 0.45)",
+                background: "rgba(33, 71, 184, 0.55)",
+                color: "#ffffff",
+                padding: "7px 12px",
+                cursor: "pointer",
+              }}
+            >
+              <Sparkles size={12} /> Ask AI About Basket
+            </button>
+          </div>
         </div>
 
         {/* Interactive Strategy & Stress Controls */}
@@ -411,7 +520,9 @@ export function OptimizerAndMobileSection({
                 }}
               >
                 <div className="bs-mini-metric" style={{ padding: "8px 10px", background: "#f8faff" }}>
-                  <div style={{ fontSize: 10.5, color: "var(--muted)" }}>Goal Odds (₹20L)</div>
+                  <div style={{ fontSize: 10.5, color: "var(--muted)" }}>
+                    Goal Odds ({formatInr(goal, true)})
+                  </div>
                   <div className="font-mono-num" style={{ fontSize: 14.5, fontWeight: 700, color: "var(--gain)" }}>
                     {sim ? formatPct(sim.prob_goal, 1) : "—"}
                   </div>

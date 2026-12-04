@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import math
 import os
+import sqlite3
 import threading
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -18,10 +21,30 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import config, data, db, explain, metrics, optimise, predict, simulate, sip
+from . import (
+    config,
+    copilot,
+    data,
+    db,
+    explain,
+    metrics,
+    optimise,
+    predict,
+    simulate,
+    sip,
+)
 
 _CACHE_LOCK = threading.Lock()
-_MARKET_CACHE: dict[str, Any] = {"key": None, "nav": None, "bm": None, "screener": {}}
+_MARKET_CACHE: dict[str, Any] = {
+    "key": None,
+    "nav": None,
+    "bm": None,
+    "dq": None,
+    "macro": None,
+    "status": None,
+    "features": None,
+    "screener": {},
+}
 
 
 def _clean_json_val(val: Any) -> Any:
@@ -50,15 +73,18 @@ def _get_market_bundle(db_path: str, horizon: int = 36) -> dict[str, Any]:
     try:
         db.init_db(con)
         ver = data.market_data_version(con)
-        dq = data.load_data_quality_report(con)
-        macro_df = data.load_macro_sip_inflows(con)
-        status = data.load_pipeline_status(con)
         cache_key = f"{db_path}:{ver}"
         with _CACHE_LOCK:
             if _MARKET_CACHE["key"] != cache_key:
                 _MARKET_CACHE["key"] = cache_key
                 _MARKET_CACHE["nav"] = data.nav_wide(con)
                 _MARKET_CACHE["bm"] = data.benchmark_wide(con)
+                _MARKET_CACHE["dq"] = data.load_data_quality_report(con)
+                _MARKET_CACHE["macro"] = data.load_macro_sip_inflows(con)
+                _MARKET_CACHE["status"] = data.load_pipeline_status(con)
+                _MARKET_CACHE["features"] = data.load_latest_features(con).drop_duplicates(
+                    subset=["fund_id"], keep="first"
+                )
                 _MARKET_CACHE["screener"] = {}
             if int(horizon) not in _MARKET_CACHE["screener"]:
                 scr_h = data.load_fund_screener_data(
@@ -69,8 +95,11 @@ def _get_market_bundle(db_path: str, horizon: int = 36) -> dict[str, Any]:
                 _MARKET_CACHE["screener"][int(horizon)] = scr_h
             nav = _MARKET_CACHE["nav"]
             bm = _MARKET_CACHE["bm"]
+            dq = _MARKET_CACHE["dq"]
+            macro_df = _MARKET_CACHE["macro"]
+            status = _MARKET_CACHE["status"]
             scr = _MARKET_CACHE["screener"][int(horizon)]
-            feats = data.load_latest_features(con)
+            feats = _MARKET_CACHE["features"]
     finally:
         con.close()
     return {
@@ -129,9 +158,35 @@ class SipPlanRequest(BaseModel):
     goal_in_today_money: bool = False
 
 
+class AiAskRequest(BaseModel):
+    question: str = Field(min_length=2, max_length=500)
+    horizon: int = Field(default=36, ge=12, le=60)
+    selected_fund_id: int | None = None
+    portfolio_result: dict[str, Any] | None = None
+
+
 def create_app() -> FastAPI:
     """Create the Bluestock FastAPI app serving real analytics APIs and optional built React SPA."""
-    api = FastAPI(title="Bluestock Analytics API", version="1.0.0")
+    @asynccontextmanager
+    async def _lifespan(_app: FastAPI):
+        if not os.getenv("PYTEST_CURRENT_TEST"):
+            def _warm() -> None:
+                try:
+                    cfg = load_config_safe()
+                    if Path(cfg.db_path).exists():
+                        _get_market_bundle(cfg.db_path, horizon=36)
+                except (OSError, ValueError, RuntimeError, sqlite3.Error) as exc:
+                    logging.getLogger(__name__).debug("Startup warm-up skipped: %s", exc)
+            threading.Thread(target=_warm, daemon=True).start()
+        yield
+
+    api = FastAPI(
+        title="Bluestock Analytics API",
+        version="1.1.0",
+        docs_url="/api/docs",
+        openapi_url="/api/openapi.json",
+        lifespan=_lifespan,
+    )
     cors_origins = [
         o.strip()
         for o in os.getenv("BLUESTOCK_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8000").split(",")
@@ -604,6 +659,112 @@ def create_app() -> FastAPI:
                 "target_nominal": req.goal * ((1.0 + req.inflation) ** req.years) if req.goal_in_today_money else req.goal,
                 "schedule": sched.to_dict("records"),
             }
+        )
+
+    @api.get("/api/compare")
+    def compare_funds(
+        ids: str = Query(..., description="Comma-separated 2 to 4 fund IDs"),
+        horizon: int = Query(default=36, ge=12, le=60),
+        months: int = Query(default=36, ge=6, le=120),
+    ) -> dict[str, Any]:
+        parsed = []
+        for tok in ids.split(","):
+            tok = tok.strip()
+            if tok.isdigit() and int(tok) not in parsed:
+                parsed.append(int(tok))
+        if len(parsed) < 2 or len(parsed) > 4:
+            raise HTTPException(status_code=422, detail="Provide between 2 and 4 unique fund IDs.")
+
+        cfg = load_config_safe()
+        bundle = _get_market_bundle(cfg.db_path, horizon=horizon)
+        scr = bundle["screener"]
+        nav = bundle["nav"]
+        bm = bundle["bm"]
+        scr_idx = scr.set_index("fund_id") if not scr.empty else pd.DataFrame()
+
+        valid_ids = [fid for fid in parsed if fid in scr_idx.index and fid in nav.columns]
+        if len(valid_ids) < 2:
+            raise HTTPException(status_code=404, detail="Fewer than 2 requested funds have aligned NAV data.")
+
+        rows_out = []
+        series_map: dict[int, pd.Series] = {}
+        for fid in valid_ids:
+            r = scr_idx.loc[fid]
+            s = nav[fid].dropna()
+            bname = str(r.get("benchmark") or "NIFTY 500")
+            b_ser = bm[bname].dropna() if not bm.empty and bname in bm.columns else None
+            rs = metrics.fund_risk_summary(s, b_ser, rf=cfg.risk_free_rate)
+            series_map[fid] = s
+            rows_out.append(
+                {
+                    "fund_id": fid,
+                    "scheme_name": r["scheme_name"],
+                    "category": r.get("category") or "Uncategorised",
+                    "rank": int(r["rank"]) if pd.notna(r.get("rank")) else None,
+                    "prob_outperform": r.get("prob_outperform"),
+                    "expense_ratio": r.get("expense_ratio"),
+                    "ret_1y": rs.get("ret_1y"),
+                    "ret_3y": rs.get("ret_3y"),
+                    "ret_5y": rs.get("ret_5y"),
+                    "sharpe_1y": rs.get("sharpe_1y"),
+                    "sortino_1y": rs.get("sortino_1y"),
+                    "calmar_3y": rs.get("calmar_3y"),
+                    "alpha_1y": rs.get("alpha_1y"),
+                    "max_dd_5y": rs.get("max_dd_5y"),
+                }
+            )
+
+        # Common overlapping curve window rebased to 100
+        aligned = pd.concat({fid: metrics.slice_calendar_window(s, months=months) for fid, s in series_map.items()}, axis=1).dropna()
+        curves: dict[str, list[dict[str, Any]]] = {}
+        if len(aligned) >= 2:
+            step = max(1, len(aligned) // 70)
+            pts = aligned.iloc[::step]
+            if pts.index[-1] != aligned.index[-1]:
+                pts = pd.concat([pts, aligned.iloc[[-1]]])
+            for fid in valid_ids:
+                base = float(pts[fid].iloc[0]) or 1.0
+                curves[str(fid)] = [
+                    {"date": idx.strftime("%Y-%m-%d"), "value": round(float(val) / base * 100.0, 2)}
+                    for idx, val in pts[fid].items()
+                ]
+        else:
+            for fid in valid_ids:
+                curves[str(fid)] = _downsample_rebased(series_map[fid], months=months, max_points=70)
+
+        m_ret = data.monthly_returns(nav, valid_ids).tail(60).dropna()
+        corr_matrix: list[list[float]] = []
+        if len(m_ret) >= 6:
+            cm = np.corrcoef(m_ret.values, rowvar=False)
+            corr_matrix = [[round(float(cm[i, j]), 3) for j in range(len(valid_ids))] for i in range(len(valid_ids))]
+
+        return _clean_json_val({"funds": rows_out, "curves": curves, "correlation": corr_matrix, "horizon": int(horizon)})
+
+    @api.post("/api/ai/ask")
+    def ai_ask(req: AiAskRequest) -> dict[str, Any]:
+        ov = overview(horizon=req.horizon)
+        lst = list_funds(horizon=req.horizon, category="All", search="", limit=200)
+        funds_list = lst.get("funds", [])
+        sel_fund = None
+        sel_detail = None
+        if req.selected_fund_id is not None:
+            sel_fund = next((f for f in funds_list if int(f["fund_id"]) == int(req.selected_fund_id)), None)
+            if sel_fund is not None:
+                try:
+                    sel_detail = fund_detail(fund_id=int(req.selected_fund_id), horizon=req.horizon, months=36)
+                except HTTPException:
+                    sel_detail = None
+
+        return _clean_json_val(
+            copilot.answer_question(
+                question=req.question,
+                horizon=req.horizon,
+                overview=ov,
+                funds=funds_list,
+                selected_fund=sel_fund,
+                selected_detail=sel_detail,
+                portfolio_result=req.portfolio_result,
+            )
         )
 
     # Optionally serve built Vite bundle when `frontend/dist` exists in production deployments

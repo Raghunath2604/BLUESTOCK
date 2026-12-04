@@ -12,4 +12,15 @@ export default defineConfig({
       },
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          "three-vendor": ["three"],
+          "motion-vendor": ["framer-motion"],
+          "react-vendor": ["react", "react-dom", "lucide-react"],
+        },
+      },
+    },
+  },
 });

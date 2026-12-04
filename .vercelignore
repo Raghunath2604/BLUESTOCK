@@ -1,0 +1,29 @@
+# Exclude heavy local ML/UI artifacts & desktop requirements from Vercel cloud builds
+# (Vercel uses api/requirements.txt for /api/index.py, while Docker & CI keep root requirements.txt)
+requirements.txt
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.git/
+data/
+models/
+logs/
+mlruns/
+mlflow.db
+app/
+docs/
+scripts/
+tests/
+Dockerfile
+docker-compose.yml
+.github/
+.streamlit/
+*.db
+*.sqlite
+*.joblib
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo

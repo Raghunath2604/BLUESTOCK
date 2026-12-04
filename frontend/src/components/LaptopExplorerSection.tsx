@@ -1,6 +1,6 @@
-import { useRef, useState } from "react";
-import { motion, useScroll, useTransform } from "framer-motion";
-import { Search, SlidersHorizontal } from "lucide-react";
+import { useState } from "react";
+import { motion } from "framer-motion";
+import { GitCompare, Search, SlidersHorizontal, Sparkles } from "lucide-react";
 import { formatPct, shortenSchemeName } from "../api";
 import type { FundDetailResponse, FundSummary } from "../types";
 import { RebasedDualCurve } from "./SvgCharts";
@@ -10,6 +10,8 @@ interface LaptopExplorerSectionProps {
   categories: string[];
   selectedFundId: number | null;
   onSelectFund: (fundId: number) => void;
+  onAddToCompare: (fundId: number) => void;
+  onAskAiAboutFund: (fundName: string) => void;
   fundDetail: FundDetailResponse | null;
   loadingDetail: boolean;
   horizon: number;
@@ -20,20 +22,14 @@ export function LaptopExplorerSection({
   categories,
   selectedFundId,
   onSelectFund,
+  onAddToCompare,
+  onAskAiAboutFund,
   fundDetail,
   loadingDetail,
   horizon,
 }: LaptopExplorerSectionProps) {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All");
-  const containerRef = useRef<HTMLDivElement | null>(null);
-
-  const { scrollYProgress } = useScroll({
-    target: containerRef,
-    offset: ["start end", "center center"],
-  });
-  const rotateX = useTransform(scrollYProgress, [0, 1], [6, 0]);
-  const scale = useTransform(scrollYProgress, [0, 1], [0.96, 1]);
 
   const filteredFunds = funds.filter((f) => {
     const matchCat = category === "All" || f.category === category;
@@ -58,7 +54,6 @@ export function LaptopExplorerSection({
   return (
     <section
       id="explorer"
-      ref={containerRef}
       className="bs-section"
       style={{ background: "#eef3fc", position: "relative" }}
     >
@@ -80,12 +75,10 @@ export function LaptopExplorerSection({
         </div>
 
         <motion.div
-          style={{
-            rotateX,
-            scale,
-            transformPerspective: 1400,
-            transformOrigin: "50% 80%",
-          }}
+          initial={{ opacity: 0.92, y: 18, scale: 0.985 }}
+          whileInView={{ opacity: 1, y: 0, scale: 1 }}
+          viewport={{ once: true, amount: 0.12 }}
+          transition={{ duration: 0.55, ease: "easeOut" }}
         >
           <div className="bs-laptop-bezel">
             <div className="bs-laptop-screen">
@@ -151,7 +144,7 @@ export function LaptopExplorerSection({
                     </div>
 
                     <div className="bs-fund-list">
-                      {filteredFunds.slice(0, 40).map((f) => {
+                      {filteredFunds.slice(0, 120).map((f) => {
                         const isSel = f.fund_id === selectedSummary?.fund_id;
                         return (
                           <button
@@ -251,6 +244,36 @@ export function LaptopExplorerSection({
                           <h3 style={{ margin: "6px 0 0 0", fontSize: 19, fontWeight: 700 }}>
                             {selectedSummary?.scheme_name ?? "Loading Scheme..."}
                           </h3>
+                          {selectedSummary && (
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
+                              <button
+                                type="button"
+                                onClick={() => onAskAiAboutFund(selectedSummary.scheme_name)}
+                                className="bs-pill"
+                                style={{
+                                  border: "1px solid #cbd9fa",
+                                  background: "#eef3ff",
+                                  color: "var(--cobalt)",
+                                  cursor: "pointer",
+                                }}
+                              >
+                                <Sparkles size={12} /> Explain Why This Ranks
+                              </button>
+                              <a
+                                href="#compare"
+                                onClick={() => onAddToCompare(selectedSummary.fund_id)}
+                                className="bs-pill"
+                                style={{
+                                  border: "1px solid var(--rule)",
+                                  background: "#ffffff",
+                                  color: "var(--ink)",
+                                  textDecoration: "none",
+                                }}
+                              >
+                                <GitCompare size={12} /> Pin to Peer Comparator
+                              </a>
+                            </div>
+                          )}
                         </div>
 
                         <div style={{ textAlign: "right" }}>

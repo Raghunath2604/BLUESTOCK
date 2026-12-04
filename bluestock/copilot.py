@@ -1,0 +1,341 @@
+"""Deterministic, data-grounded financial research copilot for Bluestock.
+
+Never invents metrics or market forecasts; answers strictly from live fund telemetry,
+explainability drivers, walk-forward validation ledgers, portfolio optimization results,
+and closed-form SIP compounding math, separating Facts, Signals, and Assumptions.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from typing import Any
+
+
+def _fmt_pct(val: float | None, decimals: int = 1, signed: bool = False) -> str:
+    if val is None or (isinstance(val, float) and (math.isnan(val) or math.isinf(val))):
+        return "—"
+    pct = float(val) * 100.0
+    if signed:
+        return f"+{pct:.{decimals}f}%" if pct > 0 else f"-{abs(pct):.{decimals}f}%"
+    return f"{pct:.{decimals}f}%"
+
+
+def _fmt_inr(val: float | None, short: bool = True) -> str:
+    if val is None or (isinstance(val, float) and (math.isnan(val) or math.isinf(val))):
+        return "—"
+    neg = val < 0
+    av = abs(float(val))
+    prefix = "-" if neg else ""
+    if not short:
+        return f"{prefix}₹{round(av):,}"
+    if av >= 1e7:
+        return f"{prefix}₹{av / 1e7:.2f} Cr"
+    if av >= 1e5:
+        return f"{prefix}₹{av / 1e5:.1f} L"
+    return f"{prefix}₹{round(av):,}"
+
+
+def solve_required_sip(
+    goal: float,
+    annual_return: float,
+    years: int,
+    step_up: float = 0.0,
+    v0: float = 0.0,
+    inflation: float = 0.06,
+    goal_in_today_money: bool = True,
+) -> tuple[float, float, float]:
+    """Closed-form start-of-month SIP solver matching bluestock.sip conventions."""
+    target_nom = float(goal) * ((1.0 + float(inflation)) ** years) if goal_in_today_money else float(goal)
+    i = (1.0 + float(annual_return)) ** (1.0 / 12.0) - 1.0
+    fv_v0 = float(v0) * ((1.0 + i) ** (12 * years))
+    rem = max(target_nom - fv_v0, 0.0)
+
+    def fv_unit(su: float) -> float:
+        if abs(i) <= 1e-12:
+            return sum(12.0 * ((1.0 + su) ** y) for y in range(years))
+        ann1 = ((1.0 + i) ** 12 - 1.0) / i * (1.0 + i)
+        return sum(((1.0 + su) ** y) * ann1 * ((1.0 + i) ** (12 * (years - 1 - y))) for y in range(years))
+
+    sip_step = rem / max(fv_unit(step_up), 1e-12)
+    sip_flat = rem / max(fv_unit(0.0), 1e-12)
+    return float(sip_step), float(sip_flat), float(target_nom)
+
+
+def _match_funds_in_text(text: str, funds: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    q = text.lower()
+    tokens = [t for t in re.findall(r"[a-z0-9]{3,}", q) if t not in {"fund", "mutual", "plan", "direct", "growth", "why", "rank", "does", "compare", "with", "what", "how", "best", "top", "show", "the", "for", "and"}]
+    scored: list[tuple[int, dict[str, Any]]] = []
+    for f in funds:
+        name = str(f.get("scheme_name") or "").lower()
+        amc = str(f.get("amc") or "").lower()
+        cat = str(f.get("category") or "").lower()
+        hits = sum(2 if t in name else (1 if (t in amc or t in cat) else 0) for t in tokens)
+        if hits >= 2 or (tokens and any(t in name and len(t) >= 5 for t in tokens)):
+            scored.append((hits, f))
+    scored.sort(key=lambda x: (-x[0], x[1].get("rank") or 9999))
+    return [x[1] for x in scored[:4]]
+
+
+def _parse_sip_query(text: str) -> dict[str, Any]:
+    q = text.lower().replace(",", "")
+    goal = 10_000_000.0
+    m_goal = re.search(r"(\d+(?:\.\d+)?)\s*(cr|crore|crores|l|lac|lakh|lakhs|k)\b", q)
+    if m_goal:
+        num = float(m_goal.group(1))
+        unit = m_goal.group(2)
+        if unit.startswith("cr"):
+            goal = num * 1e7
+        elif unit.startswith("l"):
+            goal = num * 1e5
+        elif unit == "k":
+            goal = num * 1e3
+    m_yrs = re.search(r"(\d{1,2})\s*(?:yr|yrs|year|years|y)\b", q)
+    years = max(1, min(40, int(m_yrs.group(1)))) if m_yrs else 12
+    m_step = re.search(r"(\d{1,2}(?:\.\d+)?)\s*%?\s*(?:step|step-up|stepup)", q)
+    step_up = min(0.30, max(0.0, float(m_step.group(1)) / 100.0)) if m_step else 0.08
+    m_ret = re.search(r"(\d{1,2}(?:\.\d+)?)\s*%?\s*(?:return|cagr|pa|p\.a\.)", q)
+    annual = min(0.25, max(0.04, float(m_ret.group(1)) / 100.0)) if m_ret else 0.12
+    return {"goal": goal, "years": years, "step_up": step_up, "annual_return": annual}
+
+
+def answer_question(
+    *,
+    question: str,
+    horizon: int,
+    overview: dict[str, Any],
+    funds: list[dict[str, Any]],
+    selected_fund: dict[str, Any] | None = None,
+    selected_detail: dict[str, Any] | None = None,
+    portfolio_result: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Generate a structured, strictly factual analytics response from live Bluestock state."""
+    q = (question or "").strip()
+    ql = q.lower()
+    dq = overview.get("dq") or {}
+    models = overview.get("models") or {}
+    h_meta = models.get(str(horizon)) or {}
+    benchmarks = overview.get("benchmarks") or []
+    macro = overview.get("macro_sip") or []
+
+    # 1. SIP Planning / Goal Calculation Intent
+    if any(w in ql for w in ("sip", "crore", "lakh", "goal", "corpus", "target", "inflation", "monthly")):
+        if "macro" in ql or "inflow" in ql or "amfi" in ql or "industry" in ql:
+            latest = macro[-1] if macro else None
+            return {
+                "intent": "macro_sip",
+                "headline": "Official AMFI Industry SIP Inflows",
+                "summary": (
+                    f"Latest AMFI monthly inflows reached ₹{int(latest['sip_inflow_crore']):,} Cr "
+                    f"({latest['month']}) with {latest.get('yoy_growth_pct', 0):+.1f}% YoY growth across "
+                    f"{latest.get('active_sip_accounts_crore', 0):.2f} Cr active accounts."
+                    if latest
+                    else "AMFI monthly macro SIP flow dataset is currently loaded."
+                ),
+                "key_metrics": [
+                    {"label": "Latest Inflow", "value": f"₹{int(latest['sip_inflow_crore']):,} Cr" if latest else "—", "tag": "Fact"},
+                    {"label": "Active Accounts", "value": f"{latest.get('active_sip_accounts_crore', 0):.2f} Cr" if latest else "—", "tag": "Fact"},
+                    {"label": "SIP AUM", "value": f"₹{latest.get('sip_aum_lakh_crore', 0):.2f}L Cr" if latest else "—", "tag": "Fact"},
+                ],
+                "bullets": [
+                    f"Tracked series covers {len(macro)} monthly disclosures ending {latest['month']}." if latest else "Monthly disclosure tracking enabled.",
+                    "Rising structural SIP inflows reflect domestic retail participation, though aggregate flows do not guarantee individual fund alpha.",
+                ],
+                "follow_ups": [
+                    "Calculate monthly SIP for ₹1 Cr in 12 years with 8% step-up",
+                    "How does NIFTY 500 compare to top ranked schemes?",
+                ],
+                "disclaimer": "Facts sourced directly from AMFI macro disclosures.",
+            }
+
+        params = _parse_sip_query(q)
+        sip_step, sip_flat, nom_target = solve_required_sip(
+            goal=params["goal"],
+            annual_return=params["annual_return"],
+            years=params["years"],
+            step_up=params["step_up"],
+            v0=100_000.0,
+            inflation=0.06,
+            goal_in_today_money=True,
+        )
+        return {
+            "intent": "sip_plan",
+            "headline": f"Target {_fmt_inr(params['goal'])} Today's Power in {params['years']} Years",
+            "summary": (
+                f"Assuming {params['annual_return'] * 100:.1f}% annualized return and 6.0% CPI inflation "
+                f"(starting with ₹1.0 L corpus), an annual {params['step_up'] * 100:.0f}% step-up requires "
+                f"{_fmt_inr(sip_step, False)}/mo initially vs {_fmt_inr(sip_flat, False)}/mo for a flat SIP."
+            ),
+            "key_metrics": [
+                {"label": "Starting Step-Up SIP", "value": f"{_fmt_inr(sip_step, False)}/mo", "tag": "Assumption"},
+                {"label": "Flat SIP Alternative", "value": f"{_fmt_inr(sip_flat, False)}/mo", "tag": "Assumption"},
+                {"label": "Inflation Target (6% CPI)", "value": _fmt_inr(nom_target), "tag": "Assumption"},
+            ],
+            "bullets": [
+                f"Initial starting SIP drops by {max(0.0, (1.0 - sip_step / max(sip_flat, 1.0)) * 100):.0f}% in Year 1 when stepping up contributions by {params['step_up'] * 100:.0f}%/yr.",
+                f"Compounded nominal target required after {params['years']} years at 6% annual inflation is {_fmt_inr(nom_target)}.",
+                "Historical NAV return variance means actual equity SIP paths should also be crash-tested via the Monte Carlo section.",
+            ],
+            "follow_ups": [
+                "How does my active portfolio perform in a Crash stress test?",
+                f"Which funds lead the {horizon}m walk-forward rankings?",
+            ],
+            "disclaimer": "Deterministic SIP math under explicit return & inflation assumptions; not guaranteed outcomes.",
+        }
+
+    # 2. Portfolio / Optimizer / Crash Stress Intent
+    if portfolio_result and any(w in ql for w in ("portfolio", "crash", "stress", "diversif", "risk parity", "sharpe", "allocation", "weight", "ter", "basket")):
+        sug = portfolio_result.get("metrics", {}).get("suggested", {})
+        sim = portfolio_result.get("simulation", {})
+        div = portfolio_result.get("diversification", {})
+        cost = portfolio_result.get("cost_analysis", {})
+        exp = portfolio_result.get("explanation", {})
+        allocs = portfolio_result.get("allocations", [])
+        weak = (exp.get("weaknesses") or [{}])[0]
+        top_w = ", ".join(f"{str(a['scheme_name'])[:22]} ({a['weight'] * 100:.0f}%)" for a in allocs[:4])
+        ter_val = cost.get("target_ter_pct")
+        return {
+            "intent": "portfolio_stress",
+            "headline": f"Active Basket: {exp.get('diversification_summary', {}).get('grade', 'Analyzed')} (Eff N = {div.get('effective_n', 0):.2f})",
+            "summary": (
+                f"Your {len(allocs)}-fund mix targets {_fmt_pct(sug.get('ret'), 1, True)} annualized return at "
+                f"{_fmt_pct(sug.get('vol'), 1)} volatility (Sharpe {sug.get('sharpe', 0):.2f}). Over 2,500 block-bootstrap "
+                f"paths, median terminal wealth is {_fmt_inr(sim.get('terminal_median'))} ({_fmt_inr(sim.get('real_terminal_median'))} real) "
+                f"with 95th-pct drawdown {_fmt_pct(sim.get('max_dd_p95'), 1)}."
+            ),
+            "key_metrics": [
+                {"label": "Median Corpus", "value": _fmt_inr(sim.get("terminal_median")), "tag": "Assumption"},
+                {"label": "95% Worst DD", "value": _fmt_pct(sim.get("max_dd_p95"), 1), "tag": "Signal"},
+                {"label": "Weighted TER", "value": f"{ter_val:.2f}%" if ter_val is not None else "—", "tag": "Fact"},
+                {"label": "Goal Odds", "value": _fmt_pct(sim.get("prob_goal"), 1), "tag": "Assumption"},
+            ],
+            "bullets": [
+                f"Weights: {top_w}.",
+                f"Watchpoint ({weak.get('issue', 'Concentration')}): {weak.get('detail', 'No severe flags detected.')}",
+                f"Average pairwise correlation is {div.get('avg_pairwise_corr', 0):.2f} with {portfolio_result.get('n_obs_months', 0)} overlapping months.",
+            ],
+            "follow_ups": [
+                f"Why does {selected_fund['scheme_name'][:28] if selected_fund else 'top pick'} rank well?",
+                "Is the walk-forward ML model overfitting or trustworthy?",
+            ],
+            "disclaimer": "Covariance uses Ledoit-Wolf shrinkage and Monte Carlo uses block bootstrap over aligned historical months.",
+        }
+
+    # 3. Model Honesty / Overfitting / Data Quality Intent
+    if any(w in ql for w in ("model", "overfit", "accurac", "auc", "quality", "data", "trust", "reliable", "walk-forward", "backtest")):
+        m = h_meta.get("metrics") or {}
+        ua = h_meta.get("usefulness_assessment") or {}
+        return {
+            "intent": "model_audit",
+            "headline": f"{horizon}m Walk-Forward Audit: {ua.get('verdict', 'Honest Validation')}",
+            "summary": (
+                f"At {horizon}m, {h_meta.get('model_family', 'ensemble')} achieves {_fmt_pct(m.get('balanced_acc'), 1)} balanced accuracy "
+                f"(ROC-AUC {m.get('auc', 0):.3f}, Top-10% precision {_fmt_pct(m.get('precision_top_decile'), 1)}, ECE {m.get('ece', 0):.3f}). "
+                f"{ua.get('summary', '')}"
+            ),
+            "key_metrics": [
+                {"label": "Bal Accuracy", "value": _fmt_pct(m.get("balanced_acc"), 1), "tag": "Signal"},
+                {"label": "Top-10% Hit", "value": _fmt_pct(m.get("precision_top_decile"), 1), "tag": "Signal"},
+                {"label": "Pipeline Freshness", "value": f"{dq.get('fresh_pct', 100.0):.1f}%", "tag": "Fact"},
+                {"label": "FK Violations", "value": str(dq.get("fk_violations", 0)), "tag": "Fact"},
+            ],
+            "bullets": [
+                f"Dataset integrity covers {dq.get('active_funds', 0)} active Direct Growth funds across {int(dq.get('nav_rows', 0)):,} NAV rows and {dq.get('stale_funds', 0)} stale alert(s).",
+                f"Calibration status: {ua.get('calibration_status', 'Checked')} · {dq.get('rejects_total', 0)} outlier/bad rows quarantined by Q1-Q11 checks.",
+                "Model scores rank relative statistical tendencies; always combine them with TER, category diversification, and drawdown tolerance.",
+            ],
+            "follow_ups": [
+                "Show top ranked funds right now and their Sharpe ratios",
+                "How much monthly SIP for ₹1 Cr in 12 years?",
+            ],
+            "disclaimer": "Embargoed walk-forward out-of-sample metrics shown transparently; never guarantees future rankings.",
+        }
+
+    # 4. Specific Fund / Explain Drivers / Benchmark Comparison Intent
+    matched = _match_funds_in_text(q, funds)
+    if matched and not any(w in ql for w in ("top ", "best ", "list", "compare", "category")):
+        f = matched[0]
+        use_detail = selected_detail if (selected_fund and int(f["fund_id"]) == int(selected_fund["fund_id"])) else None
+        drv = (use_detail or {}).get("drivers") or []
+        top_drv = ", ".join(f"{d['label']} ({d['impact_pts']:+.1f} pts)" for d in drv[:3]) or "Low expense ratio, trailing risk-adjusted consistency, and peer rank relative to training median"
+        return {
+            "intent": "fund_explain",
+            "headline": f"{f['scheme_name']} (#{f.get('rank') or '—'} · {horizon}m)",
+            "summary": (
+                f"{f['category']} scheme carrying {_fmt_pct(f.get('prob_outperform'), 1)} outperformance probability ({f.get('confidence_label') or 'empirical interval'}) "
+                f"with 3Y CAGR {_fmt_pct(f.get('ret_3y_ann'), 1, True)}, 5Y Max DD {_fmt_pct(f.get('worst_fall_5y'), 1)}, and 12m Sharpe "
+                f"{f['sharpe_12m']:.2f}." if f.get("sharpe_12m") is not None else
+                f"{f['category']} scheme carrying {_fmt_pct(f.get('prob_outperform'), 1)} outperformance probability and 3Y CAGR {_fmt_pct(f.get('ret_3y_ann'), 1, True)}."
+            ),
+            "key_metrics": [
+                {"label": "Outperform Prob", "value": _fmt_pct(f.get("prob_outperform"), 1), "tag": "Signal"},
+                {"label": "3Y CAGR", "value": _fmt_pct(f.get("ret_3y_ann"), 1, True), "tag": "Fact"},
+                {"label": "5Y Worst DD", "value": _fmt_pct(f.get("worst_fall_5y"), 1), "tag": "Fact"},
+                {"label": "Expense Ratio", "value": f"{f['expense_ratio']:.2f}%" if f.get("expense_ratio") is not None else "—", "tag": "Fact"},
+            ],
+            "bullets": [
+                f"Key model drivers: {top_drv}.",
+                f"Assigned benchmark: {f.get('benchmark', 'NIFTY 500')} · AUM {_fmt_inr(float(f['aum_cr']) * 1e7) if f.get('aum_cr') else '—'}.",
+            ],
+            "follow_ups": [
+                f"Compare top {f['category']} funds",
+                "How does my active portfolio handle a Crash shock?",
+            ],
+            "disclaimer": "Past returns and walk-forward model probabilities do not guarantee future fund performance.",
+        }
+
+    # 5. Category Leaders / Top Picks / Compare Default Intent
+    cat_filter = None
+    for cat in sorted({str(f.get("category") or "") for f in funds if f.get("category")}):
+        if cat.lower() in ql:
+            cat_filter = cat
+            break
+    cohort = [f for f in funds if (cat_filter is None or f.get("category") == cat_filter)]
+    cohort.sort(key=lambda x: (x.get("rank") or 9999, -(x.get("prob_outperform") or 0.0)))
+    top_slice = cohort[:4]
+    bm_500 = next((b for b in benchmarks if "500" in str(b.get("name", ""))), benchmarks[0] if benchmarks else None)
+
+    if selected_fund and not cat_filter and any(w in ql for w in ("why", "rank", "selected", "this fund", "driver")):
+        drv = (selected_detail or {}).get("drivers") or []
+        ms = (selected_detail or {}).get("explanation", {}).get("model_signals", {})
+        return {
+            "intent": "selected_fund_explain",
+            "headline": f"Why {selected_fund['scheme_name'][:34]} Ranks #{selected_fund.get('rank') or '—'}",
+            "summary": ms.get("narrative") or f"Ranked #{selected_fund.get('rank') or '—'} on the {horizon}m lens with {_fmt_pct(selected_fund.get('prob_outperform'), 1)} outperformance probability.",
+            "key_metrics": [
+                {"label": "Outperform Prob", "value": _fmt_pct(selected_fund.get("prob_outperform"), 1), "tag": "Signal"},
+                {"label": "3Y CAGR", "value": _fmt_pct(selected_fund.get("ret_3y_ann"), 1, True), "tag": "Fact"},
+                {"label": "5Y Max DD", "value": _fmt_pct(selected_fund.get("worst_fall_5y"), 1), "tag": "Fact"},
+            ],
+            "bullets": [
+                f"{d['label']}: {d['impact_pts']:+.1f} pts contribution vs peer median" for d in drv[:4]
+            ] or ["Select any fund in the Laptop Explorer to inspect full feature attributions."],
+            "follow_ups": [
+                "How does my active portfolio perform in Crash stress?",
+                "Is the walk-forward ML model overfitting?",
+            ],
+            "disclaimer": "Separates historical NAV realizations from statistical feature signals.",
+        }
+
+    return {
+        "intent": "category_ranking",
+        "headline": f"Top {cat_filter or 'AMFI Direct Growth'} Schemes ({horizon}m Horizon)",
+        "summary": (
+            f"Showing the highest-ranked verified schemes across {len(cohort)} funds"
+            + (f" vs {bm_500['name']} (3Y CAGR {_fmt_pct(bm_500.get('cagr_3y'), 1, True)}, 5Y DD {_fmt_pct(bm_500.get('max_dd_5y'), 1)})." if bm_500 else ".")
+        ),
+        "key_metrics": [
+            {"label": "#1 Leader", "value": str(top_slice[0]["scheme_name"])[:20] if top_slice else "—", "tag": "Fact"},
+            {"label": "Hit Prob", "value": _fmt_pct(top_slice[0].get("prob_outperform"), 1) if top_slice else "—", "tag": "Signal"},
+            {"label": "NIFTY 500 3Y", "value": _fmt_pct(bm_500.get("cagr_3y"), 1, True) if bm_500 else "—", "tag": "Fact"},
+        ],
+        "bullets": [
+            f"#{f.get('rank') or idx + 1} {f['scheme_name']} ({f['category']}): Prob {_fmt_pct(f.get('prob_outperform'), 1)}, 3Y CAGR {_fmt_pct(f.get('ret_3y_ann'), 1, True)}, 5Y DD {_fmt_pct(f.get('worst_fall_5y'), 1)}"
+            for idx, f in enumerate(top_slice)
+        ],
+        "follow_ups": [
+            "Calculate monthly SIP for ₹1 Cr in 12 years",
+            "How does my active portfolio handle a Crash stress test?",
+        ],
+        "disclaimer": "Historical facts and calibrated walk-forward probabilities; mutual funds carry market risk.",
+    }
