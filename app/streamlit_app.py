@@ -77,7 +77,12 @@ def _render_sidebar(active_page: str, status: dict) -> None:
                         st.session_state["active_page"] = item
                         st.rerun()
 
-        src_note = "Synthetic demo data active." if status.get("is_synthetic_funds") else "Real AMFI/MFAPI NAV data. Sample SIP rows are illustrative."
+        if status.get("is_synthetic_funds"):
+            src_note = "Synthetic demo data active."
+        elif status.get("has_synthetic_sips"):
+            src_note = "Real AMFI NAV data. Sample SIP rows are illustrative."
+        else:
+            src_note = "Real AMFI NAVs, NSE benchmarks & AMFI SIP series."
         st.markdown(
             f"""
             <div style='margin-top:6px;padding:7px 6px 0 6px;border-top:1px solid {TOKENS['rule']};font-size:10.5px;line-height:1.34;color:{TOKENS['muted']};'>

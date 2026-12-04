@@ -251,49 +251,28 @@ def main(
         bm_df = _fetch_benchmarks(force=force)
         bm_res = ingest.load_benchmarks(con, bm_df, source="yahoo_nse")
 
-        # Seed clearly labeled sample SIP transactions on real historical NAVs for top 30 funds
-        top_funds = con.execute(
-            "SELECT f.fund_id, f.scheme_code FROM funds f ORDER BY COALESCE(f.aum_cr, 0) DESC LIMIT 30"
-        ).fetchall()
-        sip_rows = []
-        for idx, (fid, scode) in enumerate(top_funds):
-            rows = con.execute(
-                """
-                SELECT nav_date, nav FROM nav_history
-                WHERE fund_id = ? AND nav_date >= date('now', '-48 months')
-                ORDER BY nav_date
-                """,
-                (fid,),
-            ).fetchall()
-            if not rows:
-                continue
-            hist = pd.DataFrame(rows, columns=["nav_date", "nav"])
-            hist["ym"] = pd.to_datetime(hist["nav_date"]).dt.to_period("M")
-            monthly_picks = hist.groupby("ym").nth(min(3, len(hist) - 1)).dropna()
-            amt = 15000.0 if idx % 2 == 0 else 10000.0
-            for r in monthly_picks.itertuples():
-                sip_rows.append(
-                    {
-                        "scheme_code": scode,
-                        "sip_date": r.nav_date,
-                        "amount": amt,
-                        "nav_at_buy": float(r.nav),
-                        "units": round(amt / float(r.nav), 4),
-                    }
-                )
-        sip_res = ingest.load_sip(con, pd.DataFrame(sip_rows), source="sample_sip_on_real_nav", is_synthetic=True)
-
+        # Fetch real official AMFI monthly industry SIP contributions & account growth
         macro_loaded = 0
         macro_path = Path(macro_sip_csv) if macro_sip_csv else DEFAULT_MACRO_SIP_CSV
         if macro_path.exists():
             macro_loaded = ingest.load_macro_sip_inflows(con, pd.read_csv(macro_path))
+        else:
+            try:
+                macro_df = ingest.fetch_amfi_macro_sip()
+                if not macro_df.empty:
+                    macro_loaded = ingest.load_macro_sip_inflows(con, macro_df)
+            except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+                _logger.warning("AMFI macro SIP fetch skipped: %s", exc)
+
+        # Clean up any legacy synthetic sample SIPs so real-data mode stays 100% genuine
+        with con:
+            con.execute("DELETE FROM sip_records WHERE COALESCE(is_synthetic, 0) = 1")
 
         summary = {
             "funds": fm_res,
             "nav_history": nav_res,
             "daily_amfi": daily_res,
             "benchmarks": bm_res,
-            "sample_sips": sip_res,
             "macro_sip_months": macro_loaded,
         }
         print(json.dumps(summary, indent=2))

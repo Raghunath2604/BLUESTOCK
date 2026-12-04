@@ -122,10 +122,10 @@ All market ingestion flows are transactional (`INSERT OR IGNORE` / `ON CONFLICT 
 | `Q10` | SIP amount strictly positive (`> 0`) | Quarantine in `rejects` |
 | `Q11` | SIP units match `amount / nav_at_buy` within `0.5%` | Flag row (`flagged = 1`) |
 
-### Data Provenance & Synthetic Labeling
+### Data Provenance & Privacy
 
-- **Market history (`scripts/fetch_real_data.py` & `scripts/nightly_job.py`):** Populated `166` real Indian equity/hybrid/index schemes across `10` categories, `654,154` historical NAV rows (`2006-04-02` to `2026-12-02`, `13` `Q1` rejects quarantined, `19` `Q4`/`Q6` quality flags logged), and `16,711` daily benchmark rows (`NIFTY 50`, `NIFTY 100`, `NIFTY 500`, `NIFTY NEXT 50`, `NIFTY MIDCAP 150`, through `2026-12-03`). Optional monthly industry SIP context (`macro_sip_inflows`) can be imported via `--macro-sip-csv` / `ingest_csv.py --macro-sip`.
-- **SIP transactions (`sip_records`):** Public AMFI feeds do not contain personal investor transactions. Seeded sample SIP instalments (`1,440` rows computed against real historical NAVs) are explicitly flagged `is_synthetic = 1` in SQLite and clearly labeled in the UI and PDF exports. Import real investor ledgers via CLI or the **Data pipeline** uploader:
+- **100% real public market datasets (`scripts/fetch_real_data.py` & `scripts/nightly_job.py`):** Populates `166` real Indian equity/hybrid/index schemes across `10` categories, `654,154+` historical NAV rows (`2006-04-02` to `2026-12-02`, `13` `Q1` rejects quarantined, `19` `Q4`/`Q6` quality flags logged), `16,711+` daily benchmark rows (`NIFTY 50`, `NIFTY 100`, `NIFTY 500`, `NIFTY NEXT 50`, `NIFTY MIDCAP 150`, through `2026-12-03`), and `127` official monthly AMFI industry SIP inflow records (`macro_sip_inflows`, `2016-04` to `2026-10`). Scheme-level systematic SIP returns and XIRR on **Fund detail** (`1y`/`3y`/`5y`) are computed directly from real historical AMFI NAV dates without seeding synthetic transactions.
+- **Personal investor SIP ledgers (`sip_records`):** Zero personal financial data is stored or seeded by default. Import your own CAMS/KFintech/broker SIP transactions (`is_synthetic = 0`) anytime via the **Data pipeline** uploader or CLI:
 
 ```bash
 python scripts/ingest_csv.py --sip-csv path/to/your_sips.csv
@@ -169,7 +169,7 @@ All analytical screens avoid direct SQL, share constraints/selections via `st.se
 
 | Group | Screens | Key Capabilities |
 |---|---|---|
-| Entry | **Overview**, **Fund explorer**, **Fund detail** | Plan fan chart, top-5 picks, benchmark watchlist, 11-check status; multi-filter screener with peer range bars & 3-fund comparison; NAV vs benchmark CAGR, perturbation drivers, SIP ledger |
+| Entry | **Overview**, **Fund explorer**, **Fund detail** | Plan fan chart, top-5 picks, benchmark watchlist, 11-check status; multi-filter screener with peer range bars & 3-fund comparison; NAV vs benchmark CAGR, perturbation drivers, real-NAV SIP XIRR & optional ledger |
 | Analyse | **Model picks**, **Portfolio builder**, **Optimiser** | Horizon switch (`1y`/`2y`/`3y`/`5y`) + always-visible walk-forward trust panel; 2–8 fund builder with feasibility checks; Ledoit-Wolf SLSQP frontier, `1/N` comparison, SQLite persistence |
 | Plan | **Simulator**, **SIP planner** | 10,000-path bootstrap & parametric normal Monte Carlo, histogram, goal odds, `95%` VaR/CVaR, drawdown; closed-form annuity-due goal-to-SIP solver with annual step-up |
 | System | **Model health**, **Data pipeline**, **Reports**, **Settings** | Run table (with trees/depth), baseline comparison, embargo diagram, 2-check drift retrain trigger; Q1–Q11 audit, live AMFI refresh & SIP CSV upload; ReportLab PDF export & copyable summary; defaults & full disclosures |
@@ -182,7 +182,7 @@ All analytical screens avoid direct SQL, share constraints/selections via `st.se
 # Lint (0 errors)
 ruff check .
 
-# Full test suite (24 tests covering T-01 through T-14, ingestion rules, model gates, optimisation, simulation, UI workflows & PDF)
+# Full test suite (25 tests covering T-01 through T-14, real AMFI macro SIP parsing, NAV SIP XIRR, Q1-Q11 rules, model gates, optimisation, simulation, UI workflows & PDF)
 pytest -v
 
 # Nightly scheduled AMFI ingestion + live benchmarks + all-horizon auto-scoring with champions

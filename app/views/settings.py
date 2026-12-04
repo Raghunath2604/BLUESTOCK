@@ -54,7 +54,12 @@ def render(cfg, status: dict) -> None:
         with st.container(border=True):
             st.markdown("<div class='bs-panel-title'>Data sources</div>", unsafe_allow_html=True)
             nav_src = "Synthetic demo series" if status.get("is_synthetic_funds") else "AMFI NAVAll.txt + MFAPI historical"
-            sip_src = "Sample ledger on historical NAVs (synthetic)" if status.get("has_synthetic_sips") else "Imported SIP transactions"
+            if status.get("has_synthetic_sips"):
+                sip_src = "Sample ledger on historical NAVs (synthetic)"
+            elif status.get("counts", {}).get("SIP records", 0) > 0:
+                sip_src = "Imported real investor SIP ledger (CSV)"
+            else:
+                sip_src = "Official AMFI industry SIP series · Investor CSV optional"
             dt_fmt = dt.date.fromisoformat(asof_str[:10]).strftime("%d %b %Y") if asof_str else "-"
             st.markdown(
                 f"<table class='bs-table' style='margin-top:4px;'>"

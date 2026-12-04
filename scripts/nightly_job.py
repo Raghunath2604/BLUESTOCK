@@ -47,11 +47,20 @@ def run_nightly(
         _logger.info("Nightly ingestion completed: %s", ingest_report)
 
         bm_report = {"read": 0, "added": 0}
+        macro_months = 0
         if fetch_benchmarks:
             bm_df = ingest.fetch_yahoo_benchmarks(range_period="1mo")
             if not bm_df.empty:
                 bm_report = ingest.load_benchmarks(con, bm_df, source="yahoo_nse")
                 _logger.info("Benchmark incremental refresh: %s", bm_report)
+        if fetch_live or fetch_benchmarks:
+            try:
+                macro_df = ingest.fetch_amfi_macro_sip(timeout=15)
+                if not macro_df.empty:
+                    macro_months = ingest.load_macro_sip_inflows(con, macro_df)
+                    _logger.info("AMFI macro SIP refresh: %d months", macro_months)
+            except Exception as exc:  # noqa: BLE001
+                _logger.warning("AMFI macro SIP refresh skipped: %s", exc)
 
         target_horizons = list(cfg.horizons_months) if all_horizons else [horizon]
         targets: list[tuple[int, str, str]] = []
@@ -79,7 +88,7 @@ def run_nightly(
                     scores = predict.score_funds(model, latest, h, ver)
                     scored += predict.save_predictions(con, scores)
 
-        return {"status": "ok", "ingest": ingest_report, "benchmarks": bm_report, "scored": scored}
+        return {"status": "ok", "ingest": ingest_report, "benchmarks": bm_report, "macro_sip_months": macro_months, "scored": scored}
     except Exception as exc:
         _logger.exception("Nightly job failed")
         with con:

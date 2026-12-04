@@ -9,6 +9,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
@@ -826,3 +827,159 @@ def read_nav_bytes(raw_bytes: bytes, filename: str = "upload.csv") -> pd.DataFra
     raw["nav"] = pd.to_numeric(raw["nav"], errors="coerce")
     raw["nav_date"] = _parse_dates(raw["nav_date"])
     return raw.dropna(subset=["scheme_code", "nav", "nav_date"]).reset_index(drop=True)
+
+
+AMFI_MACRO_SIP_URL = "https://www.amfiindia.com/mutual-fund"
+_MONTH_MAP = {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6, "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12}
+
+
+class _HtmlTableExtractor(HTMLParser):
+    """Lightweight stdlib HTML table extractor avoiding lxml/bs4 dependencies."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.tables: list[list[list[str]]] = []
+        self._in_tbl = False
+        self._in_row = False
+        self._in_cell = False
+        self._cur_tbl: list[list[str]] = []
+        self._cur_row: list[str] = []
+        self._cur_cell: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "table":
+            self._in_tbl, self._cur_tbl = True, []
+        elif tag == "tr" and self._in_tbl:
+            self._in_row, self._cur_row = True, []
+        elif tag in ("th", "td") and self._in_row:
+            self._in_cell, self._cur_cell = True, []
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in ("th", "td") and self._in_cell:
+            self._in_cell = False
+            self._cur_row.append("".join(self._cur_cell).strip())
+        elif tag == "tr" and self._in_row:
+            self._in_row = False
+            if self._cur_row:
+                self._cur_tbl.append(self._cur_row)
+        elif tag == "table" and self._in_tbl:
+            self._in_tbl = False
+            if self._cur_tbl:
+                self.tables.append(self._cur_tbl)
+
+    def handle_data(self, data: str) -> None:
+        if self._in_cell:
+            self._cur_cell.append(data)
+
+
+def _to_num(val: Any) -> float | None:
+    txt = str(val or "").replace(",", "").strip()
+    if not txt or txt == "-":
+        return None
+    try:
+        return float(txt)
+    except ValueError:
+        return None
+
+
+def parse_amfi_macro_sip_html(html_text: str) -> pd.DataFrame:
+    """Parse AMFI's published monthly SIP contribution and account tables into canonical schema."""
+    parser = _HtmlTableExtractor()
+    parser.feed(html_text)
+    records: dict[str, dict[str, Any]] = {}
+
+    for tbl in parser.tables:
+        if len(tbl) < 3:
+            continue
+        fy_row = next((r for r in tbl[:3] if any("FY " in c for c in r)), None)
+        if fy_row is not None:
+            fy_years = [int(m.group(1)) for cell in fy_row for m in [re.search(r"FY\s*(\d{4})\s*-\s*\d{2,4}", cell)] if m]
+            if not fy_years:
+                continue
+            for row in tbl:
+                if len(row) < 2:
+                    continue
+                mon_tok = row[0].strip().lower()[:3]
+                mon_num = _MONTH_MAP.get(mon_tok)
+                if mon_num is None:
+                    continue
+                for fy_start, cell in zip(fy_years, row[1:]):
+                    amt = _to_num(cell)
+                    if amt is None or amt <= 0:
+                        continue
+                    cal_yr = fy_start if mon_num >= 4 else fy_start + 1
+                    ym = f"{cal_yr:04d}-{mon_num:02d}"
+                    rec = records.setdefault(
+                        ym,
+                        {
+                            "month": ym,
+                            "sip_inflow_crore": amt,
+                            "active_sip_accounts_crore": None,
+                            "new_sip_accounts_lakh": None,
+                            "sip_aum_lakh_crore": None,
+                            "yoy_growth_pct": None,
+                        },
+                    )
+                    rec["sip_inflow_crore"] = amt
+
+        hdr = " ".join(tbl[0]).lower()
+        if "outstanding sip accounts" in hdr and "sip aum" in hdr:
+            for row in tbl[1:]:
+                if len(row) < 7:
+                    continue
+                m = re.match(r"^\s*([A-Za-z]+)\s*-\s*(\d{2})\s*$", row[0])
+                if not m:
+                    continue
+                mon_num = _MONTH_MAP.get(m.group(1).lower()[:3])
+                if mon_num is None:
+                    continue
+                ym = f"{2000 + int(m.group(2)):04d}-{mon_num:02d}"
+                out_lakh = _to_num(row[1])
+                new_lakh = _to_num(row[2])
+                contrib = _to_num(row[5])
+                aum_cr = _to_num(row[6])
+                rec = records.setdefault(
+                    ym,
+                    {
+                        "month": ym,
+                        "sip_inflow_crore": contrib,
+                        "active_sip_accounts_crore": None,
+                        "new_sip_accounts_lakh": None,
+                        "sip_aum_lakh_crore": None,
+                        "yoy_growth_pct": None,
+                    },
+                )
+                if contrib is not None:
+                    rec["sip_inflow_crore"] = contrib
+                if out_lakh is not None:
+                    rec["active_sip_accounts_crore"] = round(out_lakh / 100.0, 4)
+                if new_lakh is not None:
+                    rec["new_sip_accounts_lakh"] = round(new_lakh, 2)
+                if aum_cr is not None:
+                    rec["sip_aum_lakh_crore"] = round(aum_cr / 100_000.0, 4)
+
+    if not records:
+        return pd.DataFrame(
+            columns=["month", "sip_inflow_crore", "active_sip_accounts_crore", "new_sip_accounts_lakh", "sip_aum_lakh_crore", "yoy_growth_pct"]
+        )
+    df = pd.DataFrame(records.values()).sort_values("month").reset_index(drop=True)
+    inflow_by_ym = df.set_index("month")["sip_inflow_crore"].to_dict()
+    yoy_vals = []
+    for r in df.itertuples(index=False):
+        yr_str, mo_str = r.month.split("-")
+        prev_ym = f"{int(yr_str) - 1:04d}-{mo_str}"
+        prev_val = inflow_by_ym.get(prev_ym)
+        if prev_val and r.sip_inflow_crore and pd.notna(prev_val) and prev_val > 0:
+            yoy_vals.append(round((float(r.sip_inflow_crore) / float(prev_val) - 1.0) * 100.0, 2))
+        else:
+            yoy_vals.append(None)
+    df["yoy_growth_pct"] = yoy_vals
+    return df
+
+
+def fetch_amfi_macro_sip(timeout: int = 20) -> pd.DataFrame:
+    """Fetch official monthly Indian mutual fund industry SIP statistics from amfiindia.com."""
+    req = urllib.request.Request(AMFI_MACRO_SIP_URL, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        html_text = resp.read().decode("utf-8", errors="ignore")
+    return parse_amfi_macro_sip_html(html_text)

@@ -18,6 +18,7 @@ from app.ui_theme import (
     render_disclosure_footer,
     render_page_header,
 )
+from bluestock import sip
 
 
 def render(cfg, status: dict) -> None:
@@ -101,18 +102,65 @@ def render(cfg, status: dict) -> None:
                 st.markdown(f"<div class='bs-kpi-label'>Sharpe ratio</div><div class='bs-kpi-value' style='font-size:24px;'>{sh}</div>", unsafe_allow_html=True)
 
         with st.container(border=True):
-            st.markdown("<div class='bs-panel-title'>Recent SIP instalments in this fund</div>", unsafe_allow_html=True)
-            if sips.empty:
-                st.markdown(f"<div style='font-size:12.5px;color:{TOKENS['muted']};padding:8px 0;'>No SIP instalments recorded for this scheme.</div>", unsafe_allow_html=True)
+            sip_amt_ref = float(ss.get("sim_sip", 15000.0))
+            cur_style = ss.get("currency_style", "lakh_crore")
+            st.markdown("<div class='bs-panel-title'>Real-NAV systematic SIP track</div>", unsafe_allow_html=True)
+            full_f_ser = nav[fid].dropna() if fid in nav.columns else pd.Series(dtype=float)
+            bt_summary, bt_sched = sip.historical_sip_backtest(full_f_ser, monthly_amount=sip_amt_ref)
+            if bt_summary.empty:
+                st.markdown(
+                    f"<div style='font-size:12.5px;color:{TOKENS['muted']};padding:8px 0;'>"
+                    "Under 12 months of historical NAVs — systematic multi-year SIP track is not yet defined.</div>",
+                    unsafe_allow_html=True,
+                )
             else:
-                if bool(sips["is_synthetic"].any()):
-                    st.markdown("<div class='bs-panel-sub'>Sample SIP purchases aligned to historical NAVs (illustrative).</div>", unsafe_allow_html=True)
+                st.markdown(
+                    f"<div class='bs-panel-sub'>Computed strictly from historical AMFI daily NAVs at {format_currency(sip_amt_ref, cur_style, short=False)} a month (valued at latest closing NAV).</div>",
+                    unsafe_allow_html=True,
+                )
+                btbl = [
+                    ("<table class='bs-table'><thead><tr>"
+                    "<th>Horizon</th><th style='text-align:right;'>Invested</th>"
+                    "<th style='text-align:right;'>Market value</th><th style='text-align:right;'>Gain</th>"
+                    "<th style='text-align:right;'>Real XIRR</th>"
+                    "</tr></thead><tbody>")
+                ]
+                for _, br in bt_summary.iterrows():
+                    g_val = float(br["gain"])
+                    g_col = TOKENS["gain"] if g_val >= 0 else TOKENS["loss"]
+                    x_txt = format_pct(br["xirr"], 1, signed=True) if pd.notna(br["xirr"]) else "-"
+                    btbl.append(
+                        f"<tr><td style='font-weight:600;'>{int(br['horizon_y'])} year{'s' if int(br['horizon_y']) > 1 else ''} ({int(br['months'])}m)</td>"
+                        f"<td style='text-align:right;'>{format_currency(br['invested'], cur_style, short=True)}</td>"
+                        f"<td style='text-align:right;font-weight:600;'>{format_currency(br['current_value'], cur_style, short=True)}</td>"
+                        f"<td style='text-align:right;color:{g_col};'>{format_currency(g_val, cur_style, short=True)}</td>"
+                        f"<td style='text-align:right;font-weight:600;color:{g_col};'>{x_txt}</td></tr>"
+                    )
+                btbl.append("</tbody></table>")
+                st.markdown("".join(btbl), unsafe_allow_html=True)
+                if not bt_sched.empty:
+                    with st.expander("Recent monthly AMFI NAV purchase checkpoints"):
+                        stbl = ["<table class='bs-table'><thead><tr><th>AMFI NAV date</th><th style='text-align:right;'>Amount</th><th style='text-align:right;'>Actual NAV</th><th style='text-align:right;'>Units</th></tr></thead><tbody>"]
+                        for _, sr in bt_sched.tail(5).iloc[::-1].iterrows():
+                            dt_lbl = pd.Timestamp(sr["buy_date"]).strftime("%d %b %Y")
+                            stbl.append(
+                                f"<tr><td>{dt_lbl}</td>"
+                                f"<td style='text-align:right;'>{format_currency(sr['amount'], cur_style, short=False)}</td>"
+                                f"<td style='text-align:right;'>₹{sr['nav']:.2f}</td>"
+                                f"<td style='text-align:right;'>{sr['units']:.3f}</td></tr>"
+                            )
+                        stbl.append("</tbody></table>")
+                        st.markdown("".join(stbl), unsafe_allow_html=True)
+
+            if not sips.empty:
+                lbl_note = "Sample illustration rows" if bool(sips["is_synthetic"].any()) else "Imported investor ledger"
+                st.markdown(f"<div style='font-size:12px;font-weight:600;margin:12px 0 4px 0;'>{lbl_note}</div>", unsafe_allow_html=True)
                 tbl = ["<table class='bs-table'><thead><tr><th>Date</th><th style='text-align:right;'>Amount</th><th style='text-align:right;'>NAV</th><th style='text-align:right;'>Units</th></tr></thead><tbody>"]
                 for _, sr in sips.head(5).iterrows():
                     dt_lbl = dt.date.fromisoformat(str(sr["sip_date"])[:10]).strftime("%d %b %Y")
                     tbl.append(
                         f"<tr><td>{dt_lbl}</td>"
-                        f"<td style='text-align:right;'>{format_currency(sr['amount'], short=False)}</td>"
+                        f"<td style='text-align:right;'>{format_currency(sr['amount'], cur_style, short=False)}</td>"
                         f"<td style='text-align:right;'>₹{sr['nav_at_buy']:.2f}</td>"
                         f"<td style='text-align:right;'>{sr['units']:.3f}</td></tr>"
                     )

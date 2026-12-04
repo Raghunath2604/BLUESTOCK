@@ -43,6 +43,13 @@ def test_sip_closed_form_and_inverse():
     i = (1 + r) ** (1 / 12) - 1; n = 12 * y
     assert sip.future_value(c, r, y) == pytest.approx(c * ((1 + i) ** n - 1) / i * (1 + i))
     assert sip.future_value(sip.required_sip(2e6, r, y, 0.05), r, y, 0.05) == pytest.approx(2e6)
+    dts = pd.date_range("2024-01-01", periods=14, freq="MS")
+    # Constant daily compounding at 12% nominal annual -> real-NAV SIP XIRR matches ~12%
+    nav_s = pd.Series(100.0 * (1.12 ** ((dts - dts[0]).days / 365.25)), index=dts)
+    sum_df, sched_df = sip.historical_sip_backtest(nav_s, monthly_amount=10000.0, horizons_y=(1,))
+    assert len(sum_df) == 1 and int(sum_df.iloc[0]["months"]) == 12
+    assert sum_df.iloc[0]["xirr"] == pytest.approx(0.12, abs=1e-3)
+    assert len(sched_df) == 12
 
 def test_simulation_percentiles_and_zero_return_case():
     R = np.zeros((60, 3)); v = simulate.simulate_paths(R, np.ones(3) / 3, 100000, 5000, months=24, n_paths=50)

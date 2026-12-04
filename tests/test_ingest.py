@@ -159,3 +159,38 @@ def test_unordered_dates_and_nightly_rollback(tmp_path):
     finally:
         c3.close()
 
+
+def test_parse_amfi_macro_sip_html_extracts_fy_and_accounts():
+    sample_html = """
+    <html><body>
+      <table>
+        <thead><tr><th>Month</th><th>SIP Contribution</th></tr></thead>
+        <tbody>
+          <tr><td>Total</td><td>FY 2026-27</td><td>FY 2025-26</td></tr>
+          <tr><td>January</td><td></td><td>31,002</td></tr>
+          <tr><td>October</td><td>32,160</td><td>29,529</td></tr>
+          <tr><td>Jun</td><td>31,781</td><td>27,269</td></tr>
+        </tbody>
+      </table>
+      <table>
+        <thead><tr>
+          <th>Month</th><th>Total No. of outstanding SIP Accounts</th>
+          <th>No. of New SIPs registered</th><th>No. of SIPs discontinued</th>
+          <th>No. of Contributing SIP accounts</th><th>SIP Contribution</th><th>SIP AUM</th>
+        </tr></thead>
+        <tbody>
+          <tr><td>Apr 26- Oct 26</td><td>1,080.46</td><td>402.16</td><td>366.55</td><td>999.87</td><td>2,22,758</td><td>17,68,217</td></tr>
+          <tr><td>Oct-26</td><td>1,080.46</td><td>50.68</td><td>59.12</td><td>999.87</td><td>32,160</td><td>17,68,217</td></tr>
+        </tbody>
+      </table>
+    </body></html>
+    """
+    df = ingest.parse_amfi_macro_sip_html(sample_html)
+    assert set(df["month"]) == {"2025-06", "2025-10", "2026-01", "2026-06", "2026-10"}
+    oct26 = df[df["month"] == "2026-10"].iloc[0]
+    assert oct26["sip_inflow_crore"] == 32160.0
+    assert abs(float(oct26["active_sip_accounts_crore"]) - 10.8046) < 1e-4
+    assert float(oct26["new_sip_accounts_lakh"]) == 50.68
+    assert abs(float(oct26["sip_aum_lakh_crore"]) - 17.6822) < 1e-4
+    assert abs(float(oct26["yoy_growth_pct"]) - 8.91) < 1e-2
+

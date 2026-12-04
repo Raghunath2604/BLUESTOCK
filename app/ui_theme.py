@@ -522,7 +522,7 @@ def render_disclosure_footer(is_synthetic_funds: bool = False, has_synthetic_sip
     if is_synthetic_funds:
         notes.append("Synthetic demo NAV data active (not real fund performance).")
     else:
-        notes.append("Historical NAVs sourced from AMFI / MFAPI; benchmarks from market index feeds.")
+        notes.append("Historical NAVs sourced from AMFI / MFAPI, benchmarks from NSE/Yahoo, and industry SIP series from AMFI.")
     if has_synthetic_sips:
         notes.append("Sample SIP purchase rows are synthetic illustrations aligned to historical NAV dates.")
     notes.append("Educational and research tool only — not investment advice.")

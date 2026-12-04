@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import datetime as dt
 
+import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 
 from app import state
@@ -170,13 +172,48 @@ def render(cfg, status: dict) -> None:
     macro_df = state.get_macro_sip_df(cfg.db_path, state.get_data_version(cfg.db_path))
     if not macro_df.empty:
         latest_m = macro_df.iloc[0]
+        acct_rows = macro_df.dropna(subset=["active_sip_accounts_crore"])
+        aum_rows = macro_df.dropna(subset=["sip_aum_lakh_crore"])
+        acct_txt = f"{float(acct_rows.iloc[0]['active_sip_accounts_crore']):.2f} Cr" if not acct_rows.empty else "-"
+        aum_txt = f"₹{float(aum_rows.iloc[0]['sip_aum_lakh_crore']):.2f} L Cr" if not aum_rows.empty else "-"
+        yoy_val = latest_m.get("yoy_growth_pct")
+        yoy_txt = f"{float(yoy_val):+.1f}%" if pd.notna(yoy_val) else "-"
         with st.container(border=True):
-            st.markdown("<div class='bs-panel-title'>AMFI industry SIP inflow context</div>", unsafe_allow_html=True)
-            st.markdown(
-                f"<div style='font-size:12.5px;color:{TOKENS['muted']};margin-top:4px;'>"
-                f"Latest recorded month (<b>{esc(latest_m['month'])}</b>): ₹{float(latest_m['sip_inflow_crore']):,.0f} crore monthly inflow · "
-                f"{float(latest_m['active_sip_accounts_crore']):.2f} crore active SIP accounts · {len(macro_df)} months stored in <code>macro_sip_inflows</code>.</div>",
-                unsafe_allow_html=True,
+            ml, mr = st.columns([2, 1.2])
+            with ml:
+                st.markdown("<div class='bs-panel-title'>AMFI industry SIP inflow context</div>", unsafe_allow_html=True)
+            with mr:
+                st.markdown(f"<div style='text-align:right;font-size:12px;color:{TOKENS['muted']};'>{len(macro_df)} official AMFI months ({esc(macro_df['month'].iloc[-1])} to {esc(latest_m['month'])})</div>", unsafe_allow_html=True)
+
+            mk1, mk2, mk3, mk4 = st.columns(4)
+            with mk1:
+                st.markdown(f"<div class='bs-kpi-label'>Latest inflow ({esc(latest_m['month'])})</div><div class='bs-kpi-value' style='font-size:22px;'>₹{float(latest_m['sip_inflow_crore']):,.0f} Cr</div>", unsafe_allow_html=True)
+            with mk2:
+                st.markdown(f"<div class='bs-kpi-label'>YoY inflow growth</div><div class='bs-kpi-value' style='font-size:22px;color:{TOKENS['gain']};'>{yoy_txt}</div>", unsafe_allow_html=True)
+            with mk3:
+                st.markdown(f"<div class='bs-kpi-label'>Outstanding SIP accounts</div><div class='bs-kpi-value' style='font-size:22px;'>{acct_txt}</div>", unsafe_allow_html=True)
+            with mk4:
+                st.markdown(f"<div class='bs-kpi-label'>Industry SIP AUM</div><div class='bs-kpi-value' style='font-size:22px;'>{aum_txt}</div>", unsafe_allow_html=True)
+
+            plot_m = macro_df.sort_values("month")
+            fig_m = go.Figure(
+                go.Bar(
+                    x=plot_m["month"],
+                    y=plot_m["sip_inflow_crore"],
+                    marker_color=TOKENS["cobalt"],
+                    hovertemplate="%{x}<br>₹%{y:,.0f} Cr<extra></extra>",
+                )
             )
+            fig_m.update_layout(
+                height=190,
+                margin={"l": 46, "r": 14, "t": 12, "b": 28},
+                paper_bgcolor="#FFFFFF",
+                plot_bgcolor="#FFFFFF",
+                showlegend=False,
+                font={"family": "Source Sans Pro, sans-serif", "size": 11, "color": TOKENS["muted"]},
+                xaxis={"showgrid": False, "linecolor": TOKENS["rule"], "nticks": 8, "fixedrange": True},
+                yaxis={"gridcolor": "#EDF1F7", "zeroline": False, "ticksuffix": " Cr", "fixedrange": True},
+            )
+            st.plotly_chart(fig_m, width="stretch", config={"displayModeBar": False}, key="dp_macro_sip_chart")
 
     render_disclosure_footer(status.get("is_synthetic_funds", False), status.get("has_synthetic_sips", True))
