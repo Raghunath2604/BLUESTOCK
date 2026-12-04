@@ -1,0 +1,444 @@
+import { motion } from "framer-motion";
+import { ShieldAlert, Smartphone, Tablet } from "lucide-react";
+import { formatInr, formatPct, shortenSchemeName } from "../api";
+import type { PortfolioOptimizeResponse } from "../types";
+import { MonteCarloFanSvg } from "./SvgCharts";
+
+interface OptimizerAndMobileSectionProps {
+  objective: string;
+  onObjectiveChange: (obj: string) => void;
+  scenario: string;
+  onScenarioChange: (sc: string) => void;
+  stepUp: number;
+  onStepUpChange: (val: number) => void;
+  monthlySip: number;
+  onMonthlySipChange: (val: number) => void;
+  portfolio: PortfolioOptimizeResponse | null;
+  loadingPortfolio: boolean;
+}
+
+const OBJECTIVES = [
+  { id: "max_sharpe", label: "Max Sharpe" },
+  { id: "min_variance", label: "Min Variance" },
+  { id: "risk_parity", label: "Risk Parity" },
+  { id: "inverse_volatility", label: "Inverse Vol" },
+];
+
+const SCENARIOS = [
+  { id: "base", label: "Base" },
+  { id: "bull", label: "Bull" },
+  { id: "bear", label: "Bear" },
+  { id: "crash", label: "Crash" },
+];
+
+export function OptimizerAndMobileSection({
+  objective,
+  onObjectiveChange,
+  scenario,
+  onScenarioChange,
+  stepUp,
+  onStepUpChange,
+  monthlySip,
+  onMonthlySipChange,
+  portfolio,
+  loadingPortfolio,
+}: OptimizerAndMobileSectionProps) {
+  const sug = portfolio?.metrics.suggested;
+  const rp = portfolio?.metrics.risk_parity;
+  const eq = portfolio?.metrics.equal_weight;
+  const sim = portfolio?.simulation;
+  const div = portfolio?.diversification;
+  const cost = portfolio?.cost_analysis;
+
+  return (
+    <section id="portfolio" className="bs-dark-band">
+      <div className="bs-watermark" aria-hidden="true">
+        bluestock
+      </div>
+
+      <div className="container-max" style={{ position: "relative", zIndex: 2 }}>
+        <div className="bs-section-header" style={{ color: "#ffffff", marginBottom: 34 }}>
+          <span className="bs-eyebrow bs-eyebrow-dark">
+            SLSQP Portfolio Optimizer &amp; 3,000-Path Stress Engine
+          </span>
+          <h2 className="bs-section-h2" style={{ color: "#ffffff" }}>
+            Optimize constraints. <br />
+            <span className="font-serif" style={{ fontStyle: "italic", fontWeight: 500 }}>
+              Survive market shocks.
+            </span>
+          </h2>
+          <p className="bs-section-lead" style={{ color: "rgba(226, 236, 255, 0.8)" }}>
+            Ledoit-Wolf covariance shrinkage meets SLSQP category-capped allocation and
+            block-bootstrap Monte Carlo stress testing across Base, Bull, Bear, and Crash
+            regimes.
+          </p>
+        </div>
+
+        {/* Interactive Strategy & Stress Controls */}
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            justifyContent: "center",
+            gap: 12,
+            marginBottom: 28,
+          }}
+        >
+          <div className="bs-tab-group" role="group" aria-label="Optimization objective">
+            {OBJECTIVES.map((obj) => {
+              const active = objective === obj.id;
+              return (
+                <button
+                  key={obj.id}
+                  type="button"
+                  onClick={() => onObjectiveChange(obj.id)}
+                  className={`bs-tab-btn ${active ? "active" : ""}`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="optObjectivePill"
+                      className="bs-tab-bg"
+                      transition={{ type: "spring", stiffness: 360, damping: 28 }}
+                    />
+                  )}
+                  {obj.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="bs-tab-group" role="group" aria-label="Monte Carlo scenario">
+            {SCENARIOS.map((sc) => {
+              const active = scenario === sc.id;
+              return (
+                <button
+                  key={sc.id}
+                  type="button"
+                  onClick={() => onScenarioChange(sc.id)}
+                  className={`bs-tab-btn ${active ? "active" : ""}`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="mcScenarioPill"
+                      className="bs-tab-bg"
+                      transition={{ type: "spring", stiffness: 360, damping: 28 }}
+                    />
+                  )}
+                  {sc.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="bs-tab-group" role="group" aria-label="Monthly SIP amount">
+            {[10000, 25000, 50000].map((val) => {
+              const active = monthlySip === val;
+              return (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => onMonthlySipChange(val)}
+                  className={`bs-tab-btn ${active ? "active" : ""}`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="mcSipPill"
+                      className="bs-tab-bg"
+                      transition={{ type: "spring", stiffness: 360, damping: 28 }}
+                    />
+                  )}
+                  ₹{val / 1000}k/mo
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="bs-tab-group" role="group" aria-label="Annual SIP step-up">
+            {[0, 0.1].map((su) => {
+              const active = Math.abs(stepUp - su) < 0.01;
+              return (
+                <button
+                  key={su}
+                  type="button"
+                  onClick={() => onStepUpChange(su)}
+                  className={`bs-tab-btn ${active ? "active" : ""}`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="mcStepUpPill"
+                      className="bs-tab-bg"
+                      transition={{ type: "spring", stiffness: 360, damping: 28 }}
+                    />
+                  )}
+                  {su === 0 ? "Flat SIP" : "10% Step-up"}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Tablet + Mobile Device Mockup Pair */}
+        <div className="bs-device-pair">
+          {/* Left: Tablet Mockup (Optimizer Weights & Stress Tests) */}
+          <motion.div
+            className="bs-tablet-frame"
+            initial={{ opacity: 0, y: 24 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            transition={{ duration: 0.55 }}
+          >
+            <div className="bs-tablet-screen">
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 8,
+                  paddingBottom: 12,
+                  borderBottom: "1px solid var(--rule)",
+                  marginBottom: 14,
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <Tablet size={16} color="#2147b8" />
+                  <strong style={{ fontSize: 15 }}>Portfolio Optimizer Matrix</strong>
+                  <span className="bs-pill" style={{ background: "#eef3ff", color: "var(--cobalt)" }}>
+                    Grade {portfolio?.explanation.diversification_summary.grade ?? "—"} ·{" "}
+                    {portfolio?.n_obs_months ?? "—"}m overlap
+                  </span>
+                </div>
+                <span className="font-mono-num" style={{ fontSize: 12, color: "var(--muted)" }}>
+                  {loadingPortfolio
+                    ? "Solving SLSQP..."
+                    : `Effective N = ${div ? div.effective_n.toFixed(2) : "—"}`}
+                </span>
+              </div>
+
+              {/* Suggested vs Baselines */}
+              <div className="bs-metric-grid-4" style={{ marginBottom: 14 }}>
+                {[
+                  { label: "Suggested Return", val: formatPct(sug?.ret, 1, true), sub: `RP ${formatPct(rp?.ret, 1)} | EW ${formatPct(eq?.ret, 1)}` },
+                  { label: "Volatility (Ann)", val: formatPct(sug?.vol, 1), sub: `Div Ratio ${div ? div.diversification_ratio.toFixed(2) : "—"}` },
+                  { label: "Sharpe Ratio", val: sug ? sug.sharpe.toFixed(2) : "—", sub: `EW Sharpe ${eq ? eq.sharpe.toFixed(2) : "—"}` },
+                  { label: "Weighted TER", val: cost?.target_ter_pct != null ? `${cost.target_ter_pct.toFixed(2)}%` : "—", sub: `Turnover ${formatPct(cost?.one_way_turnover, 0)}` },
+                ].map((k) => (
+                  <div key={k.label} className="bs-mini-metric">
+                    <div style={{ fontSize: 11, color: "var(--muted)" }}>{k.label}</div>
+                    <div className="font-mono-num" style={{ fontSize: 16.5, fontWeight: 700, marginTop: 2 }}>
+                      {k.val}
+                    </div>
+                    <div className="font-mono-num" style={{ fontSize: 10.5, color: "var(--muted)", marginTop: 3 }}>
+                      {k.sub}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Weight vs Risk Contribution Bars */}
+              <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 8 }}>
+                Allocation Weight vs Risk Contribution Share
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 9, marginBottom: 16 }}>
+                {(portfolio?.allocations ?? []).map((alloc) => (
+                  <div key={alloc.fund_id}>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        fontSize: 12,
+                        marginBottom: 4,
+                      }}
+                    >
+                      <span style={{ fontWeight: 600 }}>
+                        {shortenSchemeName(alloc.scheme_name, 34)}{" "}
+                        <span style={{ color: "var(--muted)", fontWeight: 400 }}>({alloc.category})</span>
+                      </span>
+                      <span className="font-mono-num">
+                        <strong>{formatPct(alloc.weight, 1)}</strong> wt ·{" "}
+                        <span style={{ color: "var(--muted)" }}>{formatPct(alloc.risk_share, 1)} risk</span>
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        height: 8,
+                        background: "#e7edf9",
+                        borderRadius: 999,
+                        overflow: "hidden",
+                        position: "relative",
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: `${Math.min(alloc.weight * 100, 100)}%`,
+                          height: "100%",
+                          background: "linear-gradient(90deg, #2147b8 0%, #3b82f6 100%)",
+                          borderRadius: 999,
+                        }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Stress Tests Table */}
+              <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 6 }}>
+                Historical &amp; Beta-Implied Regime Stress Tests
+              </div>
+              <div className="bs-table-scroll">
+                <table className="bs-table" style={{ fontSize: 12 }}>
+                  <thead>
+                    <tr>
+                      <th>Shock Regime</th>
+                      <th>Type</th>
+                      <th>Est. Portfolio Impact</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(portfolio?.explanation.stress_tests ?? []).slice(0, 4).map((st) => (
+                      <tr key={st.regime}>
+                        <td style={{ fontWeight: 600 }}>{st.regime}</td>
+                        <td style={{ color: "var(--muted)" }}>{st.kind}</td>
+                        <td
+                          className="font-mono-num"
+                          style={{
+                            fontWeight: 700,
+                            color: st.estimated_return >= 0 ? "var(--gain)" : "var(--loss)",
+                          }}
+                        >
+                          {formatPct(st.estimated_return, 1, true)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {(portfolio?.explanation.weaknesses ?? []).length > 0 && (
+                <div
+                  style={{
+                    marginTop: 12,
+                    background: "#fffaf0",
+                    border: "1px solid #f4dfb6",
+                    borderRadius: 11,
+                    padding: "9px 11px",
+                    fontSize: 11.5,
+                    color: "#7c5113",
+                    display: "flex",
+                    gap: 8,
+                    alignItems: "flex-start",
+                  }}
+                >
+                  <ShieldAlert size={14} style={{ flexShrink: 0, marginTop: 2 }} />
+                  <div>
+                    <strong>{portfolio!.explanation.weaknesses[0].issue}:</strong>{" "}
+                    {portfolio!.explanation.weaknesses[0].detail}
+                  </div>
+                </div>
+              )}
+            </div>
+          </motion.div>
+
+          {/* Right: Mobile Mockup (3,000-Path Monte Carlo Cone) */}
+          <motion.div
+            className="bs-phone-frame"
+            initial={{ opacity: 0, y: 30 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            transition={{ duration: 0.6, delay: 0.1 }}
+          >
+            <div className="bs-phone-notch" />
+            <div className="bs-phone-screen">
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: 10,
+                }}
+              >
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, fontWeight: 700, color: "var(--cobalt)" }}>
+                  <Smartphone size={13} /> 5Y Stress Cone
+                </span>
+                <span
+                  className="bs-pill font-mono-num"
+                  style={{
+                    background: scenario === "crash" ? "var(--loss-bg)" : "#eef3ff",
+                    color: scenario === "crash" ? "var(--loss)" : "var(--cobalt)",
+                    fontSize: 10.5,
+                    textTransform: "uppercase",
+                  }}
+                >
+                  {scenario}
+                </span>
+              </div>
+
+              <div style={{ fontSize: 11, color: "var(--muted)" }}>
+                Median Terminal Corpus ({sim?.used_method ?? "Block Bootstrap"})
+              </div>
+              <div className="font-mono-num" style={{ fontSize: 27, fontWeight: 700, color: "var(--ink)" }}>
+                {sim ? formatInr(sim.terminal_median, true) : "—"}
+              </div>
+              <div style={{ fontSize: 11.5, color: "var(--muted)", marginBottom: 10 }}>
+                Real CPI-Adjusted:{" "}
+                <strong className="font-mono-num" style={{ color: "var(--gain)" }}>
+                  {sim ? formatInr(sim.real_terminal_median, true) : "—"}
+                </strong>{" "}
+                · Invested{" "}
+                <strong className="font-mono-num">
+                  {sim ? formatInr(sim.invested_total, true) : "—"}
+                </strong>
+              </div>
+
+              {sim && (
+                <MonteCarloFanSvg
+                  months={sim.curve_months}
+                  p5={sim.p5}
+                  p25={sim.p25}
+                  p50={sim.p50}
+                  p75={sim.p75}
+                  p95={sim.p95}
+                  invested={sim.invested_curve}
+                />
+              )}
+
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr",
+                  gap: 8,
+                  marginTop: 12,
+                }}
+              >
+                <div className="bs-mini-metric" style={{ padding: "8px 10px", background: "#f8faff" }}>
+                  <div style={{ fontSize: 10.5, color: "var(--muted)" }}>Goal Odds (₹20L)</div>
+                  <div className="font-mono-num" style={{ fontSize: 14.5, fontWeight: 700, color: "var(--gain)" }}>
+                    {sim ? formatPct(sim.prob_goal, 1) : "—"}
+                  </div>
+                </div>
+                <div className="bs-mini-metric" style={{ padding: "8px 10px", background: "#f8faff" }}>
+                  <div style={{ fontSize: 10.5, color: "var(--muted)" }}>95% Worst DD</div>
+                  <div className="font-mono-num" style={{ fontSize: 14.5, fontWeight: 700, color: "var(--loss)" }}>
+                    {sim ? formatPct(sim.max_dd_p95, 1) : "—"}
+                  </div>
+                </div>
+                <div className="bs-mini-metric" style={{ padding: "8px 10px", background: "#f8faff" }}>
+                  <div style={{ fontSize: 10.5, color: "var(--muted)" }}>5th Pctile (VaR95)</div>
+                  <div className="font-mono-num" style={{ fontSize: 13.5, fontWeight: 700 }}>
+                    {sim ? formatInr(sim.var95, true) : "—"}
+                  </div>
+                </div>
+                <div className="bs-mini-metric" style={{ padding: "8px 10px", background: "#f8faff" }}>
+                  <div style={{ fontSize: 10.5, color: "var(--muted)" }}>Expected Shortfall</div>
+                  <div className="font-mono-num" style={{ fontSize: 13.5, fontWeight: 700, color: "var(--loss)" }}>
+                    {sim ? formatInr(sim.cvar95, true) : "—"}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        </div>
+      </div>
+    </section>
+  );
+}

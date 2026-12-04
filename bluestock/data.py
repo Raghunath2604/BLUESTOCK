@@ -155,7 +155,13 @@ def load_fund_screener_data(
         return pd.DataFrame()
     if nav is None:
         nav = nav_wide(con, funds["fund_id"].tolist())
-    preds = load_latest_predictions(con, horizon_m=horizon_m)[
+    preds_all = load_latest_predictions(con, horizon_m=horizon_m)
+    if not preds_all.empty and preds_all["fund_id"].duplicated().any():
+        # If multiple model versions share the latest asof_date, prefer the highest rank/latest version rows
+        preds_all = preds_all.sort_values(["model_version", "rank"], ascending=[False, True]).drop_duplicates(
+            subset=["fund_id"], keep="first"
+        )
+    preds = preds_all[
         ["fund_id", "prob_outperform", "rank", "model_version", "prob_low", "prob_high", "confidence_label"]
     ]
     feats = pd.read_sql(
@@ -166,7 +172,7 @@ def load_fund_screener_data(
         WHERE asof_date = (SELECT MAX(asof_date) FROM features)
         """,
         con,
-    )
+    ).drop_duplicates(subset=["fund_id"], keep="first")
 
     records = []
     for _, frow in funds.iterrows():
@@ -199,6 +205,7 @@ def load_fund_screener_data(
 
     perf_df = pd.DataFrame(records)
     out = funds.merge(perf_df, on="fund_id", how="left").merge(feats, on="fund_id", how="left").merge(preds, on="fund_id", how="left")
+    out = out.drop_duplicates(subset=["fund_id"], keep="first")
     out["short_history"] = (out["history_years"] < 3.0) | out["prob_outperform"].isna()
     return out
 
