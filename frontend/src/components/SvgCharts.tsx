@@ -1,9 +1,9 @@
 import { useRef, useState } from "react";
 import { motion } from "framer-motion";
-import type { CurvePoint, FundDriver, MacroSipPoint } from "../types";
-import { formatInr } from "../api";
+import type { CurvePoint, FundCompareResponse, FundDriver, MacroSipPoint } from "../types";
+import { formatInr, shortenSchemeName } from "../api";
 
-export type ChartScaleMode = "lumpsum" | "nav" | "index";
+export type ChartScaleMode = "lumpsum" | "nav" | "index" | "drawdown";
 
 interface DualCurveProps {
   primary: CurvePoint[];
@@ -51,22 +51,38 @@ export function RebasedDualCurve({
     );
   }
 
-  const getMetricVal = (pt: CurvePoint) => {
+  const withDrawdown = (pts: CurvePoint[]) => {
+    let peak = -Infinity;
+    return pts.map((p) => {
+      const raw = p.nav ?? p.value;
+      if (raw > peak) peak = raw;
+      const dd = peak > 0 ? ((raw / peak) - 1) * 100 : 0;
+      return { ...p, dd };
+    });
+  };
+
+  const pEnriched = withDrawdown(primary);
+  const sEnriched = withDrawdown(secondary);
+
+  const getMetricVal = (pt: CurvePoint & { dd: number }) => {
     if (mode === "nav") return pt.nav ?? pt.value;
     if (mode === "lumpsum") return Math.round(100000 * (pt.value / 100));
+    if (mode === "drawdown") return Number(pt.dd.toFixed(2));
     return pt.value;
   };
 
-  const showSecondary = mode !== "nav" && secondary.length > 0;
+  const showSecondary = mode !== "nav" && sEnriched.length > 0;
   const allVals = [
-    ...primary.map(getMetricVal),
-    ...(showSecondary ? secondary.map(getMetricVal) : []),
+    ...pEnriched.map(getMetricVal),
+    ...(showSecondary ? sEnriched.map(getMetricVal) : []),
   ];
-  const minVal = Math.min(...allVals) * 0.96;
-  const maxVal = Math.max(...allVals) * 1.03;
+  const minRaw = Math.min(...allVals);
+  const maxRaw = Math.max(...allVals);
+  const minVal = mode === "drawdown" ? minRaw * 1.08 - 0.5 : minRaw * 0.96;
+  const maxVal = mode === "drawdown" ? 0.5 : maxRaw * 1.03;
   const span = Math.max(maxVal - minVal, 1e-4);
 
-  const toCoords = (pts: CurvePoint[]) => {
+  const toCoords = (pts: Array<CurvePoint & { dd: number }>) => {
     const n = Math.max(pts.length - 1, 1);
     return pts.map((p, idx) => {
       const val = getMetricVal(p);
@@ -76,8 +92,8 @@ export function RebasedDualCurve({
     });
   };
 
-  const pCoords = toCoords(primary);
-  const sCoords = showSecondary ? toCoords(secondary) : [];
+  const pCoords = toCoords(pEnriched);
+  const sCoords = showSecondary ? toCoords(sEnriched) : [];
   const toPath = (coords: Array<{ x: number; y: number }>) =>
     coords.map((c, idx) => `${idx === 0 ? "M" : "L"} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(" ");
 
@@ -89,20 +105,24 @@ export function RebasedDualCurve({
       : "";
 
   const fmtTick = (v: number) => {
-    if (mode === "lumpsum") return formatInr(v, true).replace("₹", "₹");
+    if (mode === "lumpsum") return formatInr(v, true);
     if (mode === "nav") return `₹${v >= 100 ? Math.round(v) : v.toFixed(1)}`;
+    if (mode === "drawdown") return `${v.toFixed(1)}%`;
     return Math.round(v).toString();
   };
 
-  const ticks = [0, 0.5, 1].map((t) => {
+  const ticks = [0, 0.33, 0.67, 1].map((t) => {
     const v = minVal + (1 - t) * span;
     const y = padT + t * (height - padT - padB);
     return { y, label: fmtTick(v) };
   });
 
-  const firstDate = primary[0]?.date?.slice(0, 7) ?? "";
-  const midDate = primary[Math.floor(primary.length / 2)]?.date?.slice(0, 7) ?? "";
-  const lastDate = primary[primary.length - 1]?.date?.slice(0, 7) ?? "";
+  const dateMarks = [0, 0.25, 0.5, 0.75, 1].map((frac, idx, arr) => {
+    const pIdx = Math.min(primary.length - 1, Math.round(frac * Math.max(primary.length - 1, 0)));
+    const x = padL + frac * (width - padL - padR);
+    const anchor = idx === 0 ? ("start" as const) : idx === arr.length - 1 ? ("end" as const) : ("middle" as const);
+    return { x, label: primary[pIdx]?.date?.slice(0, 7) ?? "", anchor, key: `${idx}-${pIdx}` };
+  });
 
   const activeIndex = hoverIdx !== null && pCoords[hoverIdx] ? hoverIdx : pCoords.length - 1;
   const activePt = pCoords[activeIndex];
@@ -149,12 +169,22 @@ export function RebasedDualCurve({
               NAV: ₹{activePt.nav.toFixed(2)}
             </span>
           )}
-          <span className="font-mono-num" style={{ fontWeight: 700, color: pctChange >= 0 ? "var(--gain)" : "var(--loss)" }}>
+          <span
+            className="font-mono-num"
+            style={{
+              fontWeight: 700,
+              color:
+                mode === "drawdown"
+                  ? "var(--loss)"
+                  : pctChange >= 0
+                  ? "var(--gain)"
+                  : "var(--loss)",
+            }}
+          >
             {mode === "lumpsum"
               ? `₹1L -> ${formatInr(activePt.value, false)}`
               : `${primaryLabel}: ${fmtTick(activePt.value)}`}{" "}
-            ({pctChange >= 0 ? "+" : ""}
-            {pctChange.toFixed(1)}%)
+            {mode !== "drawdown" && `(${pctChange >= 0 ? "+" : ""}${pctChange.toFixed(1)}%)`}
           </span>
         </div>
 
@@ -162,10 +192,9 @@ export function RebasedDualCurve({
           <div className="font-mono-num" style={{ color: "var(--muted)", fontSize: 11.5 }}>
             {secondaryLabel}:{" "}
             <strong style={{ color: "#475569" }}>
-              {mode === "lumpsum" ? formatInr(secMatch.value, false) : secMatch.value.toFixed(1)}
+              {mode === "lumpsum" ? formatInr(secMatch.value, false) : fmtTick(secMatch.value)}
             </strong>{" "}
-            ({secMatch.rebased - 100 >= 0 ? "+" : ""}
-            {(secMatch.rebased - 100).toFixed(1)}%)
+            {mode !== "drawdown" && `(${secMatch.rebased - 100 >= 0 ? "+" : ""}${(secMatch.rebased - 100).toFixed(1)}%)`}
           </div>
         )}
       </div>
@@ -185,8 +214,8 @@ export function RebasedDualCurve({
       >
         <defs>
           <linearGradient id="bsDualArea" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#2147b8" stopOpacity="0.22" />
-            <stop offset="100%" stopColor="#2147b8" stopOpacity="0.01" />
+            <stop offset="0%" stopColor={mode === "drawdown" ? "#be3b31" : "#2147b8"} stopOpacity="0.22" />
+            <stop offset="100%" stopColor={mode === "drawdown" ? "#be3b31" : "#2147b8"} stopOpacity="0.01" />
           </linearGradient>
         </defs>
 
@@ -228,7 +257,7 @@ export function RebasedDualCurve({
           key={`${mode}-${primaryLabel}-${primary.length}-${primary[0]?.date}`}
           d={pPath}
           fill="none"
-          stroke="#2147b8"
+          stroke={mode === "drawdown" ? "#be3b31" : "#2147b8"}
           strokeWidth="2.6"
           strokeLinecap="round"
           initial={{ opacity: 0.3 }}
@@ -244,7 +273,7 @@ export function RebasedDualCurve({
               x2={activePt.x}
               y1={padT}
               y2={height - padB}
-              stroke="#2147b8"
+              stroke={mode === "drawdown" ? "#be3b31" : "#2147b8"}
               strokeOpacity="0.4"
               strokeWidth="1.2"
               strokeDasharray="3 3"
@@ -263,20 +292,16 @@ export function RebasedDualCurve({
               cx={activePt.x}
               cy={activePt.y}
               r="5.2"
-              fill="#2147b8"
+              fill={mode === "drawdown" ? "#be3b31" : "#2147b8"}
               stroke="#ffffff"
               strokeWidth="2"
             />
           </g>
         )}
 
-        {[
-          { x: padL, label: firstDate, anchor: "start" as const },
-          { x: (padL + width - padR) / 2, label: midDate, anchor: "middle" as const },
-          { x: width - padR, label: lastDate, anchor: "end" as const },
-        ].map((dt) => (
+        {dateMarks.map((dt) => (
           <text
-            key={dt.label + dt.anchor}
+            key={dt.key}
             x={dt.x}
             y={height - 6}
             textAnchor={dt.anchor}
@@ -285,6 +310,199 @@ export function RebasedDualCurve({
             fontFamily="JetBrains Mono, monospace"
           >
             {dt.label}
+          </text>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
+const COMPARE_LINE_COLORS = ["#2147b8", "#0d826f", "#7c3aed", "#d97706"];
+
+export function MultiFundCurveSvg({
+  funds,
+  curves,
+}: {
+  funds: FundCompareResponse["funds"];
+  curves: Record<string, CurvePoint[]>;
+}) {
+  const width = 760;
+  const height = 235;
+  const padL = 48;
+  const padR = 14;
+  const padT = 14;
+  const padB = 26;
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
+  const seriesList = funds
+    .map((f, idx) => ({
+      fund: f,
+      color: COMPARE_LINE_COLORS[idx % COMPARE_LINE_COLORS.length],
+      pts: curves[String(f.fund_id)] ?? [],
+    }))
+    .filter((s) => s.pts.length >= 2);
+
+  if (!seriesList.length) {
+    return (
+      <div style={{ padding: 28, textAlign: "center", color: "var(--muted)", fontSize: 13 }}>
+        Select 2–4 schemes to plot aligned cumulative trajectories.
+      </div>
+    );
+  }
+
+  const allVals = seriesList.flatMap((s) => s.pts.map((p) => p.value));
+  const minVal = Math.min(...allVals) * 0.96;
+  const maxVal = Math.max(...allVals) * 1.03;
+  const span = Math.max(maxVal - minVal, 1);
+
+  const toCoords = (pts: CurvePoint[]) => {
+    const n = Math.max(pts.length - 1, 1);
+    return pts.map((p, i) => ({
+      x: padL + (i / n) * (width - padL - padR),
+      y: padT + (1 - (p.value - minVal) / span) * (height - padT - padB),
+      date: p.date,
+      value: p.value,
+    }));
+  };
+
+  const coordSeries = seriesList.map((s) => ({ ...s, coords: toCoords(s.pts) }));
+  const buildPath = (coords: Array<{ x: number; y: number }>) =>
+    coords.map((c, i) => `${i === 0 ? "M" : "L"} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(" ");
+
+  const basePts = seriesList[0].pts;
+  const activeIdx = hoverIdx !== null && basePts[hoverIdx] ? hoverIdx : basePts.length - 1;
+  const activeDate = basePts[activeIdx]?.date ?? "";
+  const activeX = coordSeries[0].coords[Math.min(activeIdx, coordSeries[0].coords.length - 1)]?.x ?? width - padR;
+
+  const updateHover = (clientX: number) => {
+    const el = svgRef.current;
+    if (!el || basePts.length < 2) return;
+    const rect = el.getBoundingClientRect();
+    const relX = ((clientX - rect.left) / Math.max(rect.width, 1)) * width;
+    const plotW = Math.max(width - padL - padR, 1);
+    const ratio = Math.min(1, Math.max(0, (relX - padL) / plotW));
+    setHoverIdx(Math.round(ratio * (basePts.length - 1)));
+  };
+
+  const dateMarks = [0, 0.33, 0.67, 1].map((frac, idx, arr) => {
+    const pIdx = Math.min(basePts.length - 1, Math.round(frac * Math.max(basePts.length - 1, 0)));
+    return {
+      key: `${idx}-${pIdx}`,
+      x: padL + frac * (width - padL - padR),
+      label: basePts[pIdx]?.date?.slice(0, 7) ?? "",
+      anchor: idx === 0 ? ("start" as const) : idx === arr.length - 1 ? ("end" as const) : ("middle" as const),
+    };
+  });
+
+  return (
+    <div>
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: 10,
+          marginBottom: 10,
+          padding: "8px 11px",
+          background: "#f4f7ff",
+          border: "1px solid #dbe4fb",
+          borderRadius: 10,
+        }}
+      >
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 14 }}>
+          {coordSeries.map((s) => {
+            const matchIdx = Math.min(
+              Math.round((activeIdx / Math.max(basePts.length - 1, 1)) * (s.coords.length - 1)),
+              s.coords.length - 1
+            );
+            const ptVal = s.coords[matchIdx]?.value;
+            return (
+              <span
+                key={s.fund.fund_id}
+                style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 600 }}
+              >
+                <span style={{ width: 12, height: 3, borderRadius: 2, background: s.color }} />
+                <span>{shortenSchemeName(s.fund.scheme_name, 24)}</span>
+                {ptVal !== undefined && (
+                  <span className="font-mono-num" style={{ color: s.color }}>
+                    {ptVal.toFixed(1)}
+                  </span>
+                )}
+              </span>
+            );
+          })}
+        </div>
+        {activeDate && (
+          <span className="font-mono-num" style={{ fontSize: 11.5, fontWeight: 700, color: "var(--muted)" }}>
+            {activeDate}
+          </span>
+        )}
+      </div>
+
+      <svg
+        ref={svgRef}
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ width: "100%", height: "auto", display: "block", cursor: "crosshair", touchAction: "pan-y" }}
+        onMouseMove={(e) => updateHover(e.clientX)}
+        onMouseLeave={() => setHoverIdx(null)}
+        onTouchMove={(e) => {
+          if (e.touches[0]) updateHover(e.touches[0].clientX);
+        }}
+        onTouchEnd={() => setHoverIdx(null)}
+      >
+        {[0, 0.33, 0.67, 1].map((t) => {
+          const val = minVal + (1 - t) * span;
+          const y = padT + t * (height - padT - padB);
+          return (
+            <g key={t}>
+              <line x1={padL} x2={width - padR} y1={y} y2={y} stroke="#e2e8f0" strokeDasharray="3 4" />
+              <text
+                x={padL - 7}
+                y={y + 4}
+                textAnchor="end"
+                fontSize="10.5"
+                fill="#64748b"
+                fontFamily="JetBrains Mono, monospace"
+              >
+                {Math.round(val)}
+              </text>
+            </g>
+          );
+        })}
+        {coordSeries.map((s) => (
+          <path
+            key={s.fund.fund_id}
+            d={buildPath(s.coords)}
+            fill="none"
+            stroke={s.color}
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
+        ))}
+        <g pointerEvents="none">
+          <line x1={activeX} x2={activeX} y1={padT} y2={height - padB} stroke="#2147b8" strokeOpacity="0.35" strokeDasharray="3 3" />
+          {coordSeries.map((s) => {
+            const matchIdx = Math.min(
+              Math.round((activeIdx / Math.max(basePts.length - 1, 1)) * (s.coords.length - 1)),
+              s.coords.length - 1
+            );
+            const pt = s.coords[matchIdx];
+            return pt ? <circle key={s.fund.fund_id} cx={pt.x} cy={pt.y} r="4.2" fill={s.color} stroke="#ffffff" strokeWidth="1.8" /> : null;
+          })}
+        </g>
+        {dateMarks.map((dm) => (
+          <text
+            key={dm.key}
+            x={dm.x}
+            y={height - 6}
+            textAnchor={dm.anchor}
+            fontSize="10.5"
+            fill="#64748b"
+            fontFamily="JetBrains Mono, monospace"
+          >
+            {dm.label}
           </text>
         ))}
       </svg>

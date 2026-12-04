@@ -186,9 +186,25 @@ def test_api_end_to_end_endpoints_and_validation(tmp_path, monkeypatch):
         fast,
         "POST",
         "/api/ai/ask",
-        payload={"question": "How does my active portfolio perform in Crash?", "horizon": 36, "selected_fund_id": fid, "portfolio_result": body_opt},
+        payload={"question": "How does my active portfolio perform in Crash?", "horizon": 36, "selected_fund_id": fid},
     )
     assert st_ai2 == 200 and body_ai2["intent"] == "portfolio_stress"
+
+    st_ai3, body_ai3 = _asgi_request(
+        fast,
+        "POST",
+        "/api/ai/ask",
+        payload={"question": "Compare Alpha Flexi Cap vs Beta Mid Cap", "horizon": 36},
+    )
+    assert st_ai3 == 200 and body_ai3["intent"] == "fund_compare"
+
+    st_ai4, body_ai4 = _asgi_request(
+        fast,
+        "POST",
+        "/api/ai/ask",
+        payload={"question": "Should I invest in Flexi cap or Mid cap?", "horizon": 36},
+    )
+    assert st_ai4 == 200 and body_ai4["intent"] == "category_compare"
 
 
 def test_vercel_serverless_api_end_to_end(monkeypatch):

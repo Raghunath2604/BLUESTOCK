@@ -2,7 +2,7 @@ import { GitCompare, Plus, X } from "lucide-react";
 import { compareFunds, formatPct, shortenSchemeName } from "../api";
 import { useEffect, useState } from "react";
 import type { FundCompareResponse, FundSummary } from "../types";
-import { CompareTradingChart } from "./FinancialCharts";
+import { MultiFundCurveSvg } from "./SvgCharts";
 
 interface FundComparisonSectionProps {
   funds: FundSummary[];
@@ -183,7 +183,7 @@ export function FundComparisonSection({
             </div>
           </div>
 
-          {data && <CompareTradingChart funds={data.funds} curves={data.curves} />}
+          {data && <MultiFundCurveSvg funds={data.funds} curves={data.curves} />}
 
           <div className="bs-table-scroll">
             <table className="bs-table">

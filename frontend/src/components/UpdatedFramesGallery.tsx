@@ -353,17 +353,17 @@ export function UpdatedFramesGallery({
       <div className="container-max">
         <div className="bs-section-header" style={{ marginBottom: 28 }}>
           <span className="bs-eyebrow bs-eyebrow-light">
-            16 Live Analytical Modules · Direct SQLite &amp; API Feeds
+            Updated Project Frames · 16 Live Screens
           </span>
           <h2 className="bs-section-h2">
-            Every analytical module wired to{" "}
+            Every screen updated with{" "}
             <span className="font-serif" style={{ fontStyle: "italic", fontWeight: 500, color: "var(--cobalt)" }}>
-              live backend endpoints.
+              real backend telemetry.
             </span>
           </h2>
           <p className="bs-section-lead">
-            Inspect live metrics computed directly from your AMFI SQLite repository. Click any module
-            to audit its API feed, jump straight to its live workbench above, or export data.
+            Explore the complete 16-frame Bluestock platform board — every card displays live
+            metrics computed from SQLite &amp; AMFI feeds. Click any screen to inspect it or jump straight in.
           </p>
         </div>
 
@@ -402,11 +402,16 @@ export function UpdatedFramesGallery({
               onClick={() => setActiveFrame(frame)}
               className="bs-frame-card"
             >
-              <div className="bs-frame-module-bar">
-                <span className="font-mono-num" style={{ fontSize: 11, fontWeight: 700, color: "var(--cobalt)" }}>
-                  MOD {frame.num} · {frame.urlPath}
+              <div className="bs-frame-browser-bar">
+                <div className="bs-frame-dots">
+                  <span />
+                  <span />
+                  <span />
+                </div>
+                <span className="font-mono-num" style={{ fontSize: 10, color: "rgba(255,255,255,0.72)" }}>
+                  {frame.num} · {frame.urlPath}
                 </span>
-                <Maximize2 size={12} color="#64748b" />
+                <Maximize2 size={11} color="rgba(255,255,255,0.65)" />
               </div>
 
               <div style={{ padding: "14px 15px 16px 15px", flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 10 }}>
@@ -510,7 +515,7 @@ export function UpdatedFramesGallery({
               >
                 <div>
                   <div className="font-mono-num" style={{ fontSize: 11.5, color: "#93b4ff" }}>
-                    MODULE {activeFrame.num} · Live API {activeFrame.urlPath}
+                    FRAME {activeFrame.num} · Live API {activeFrame.urlPath}
                   </div>
                   <h3 style={{ margin: "3px 0 0 0", fontSize: 20, fontWeight: 700 }}>
                     {activeFrame.title}

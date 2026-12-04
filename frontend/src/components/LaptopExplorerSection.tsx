@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ArrowUpDown, Download, GitCompare, Search, SlidersHorizontal, Sparkles } from "lucide-react";
 import { formatInr, formatPct, shortenSchemeName } from "../api";
 import type { FundDetailResponse, FundSummary } from "../types";
-import { ExplorerTradingChart, type ChartScaleMode } from "./FinancialCharts";
+import { RebasedDualCurve, type ChartScaleMode } from "./SvgCharts";
 
 interface LaptopExplorerSectionProps {
   funds: FundSummary[];
@@ -131,41 +131,34 @@ export function LaptopExplorerSection({
           </p>
         </div>
 
-        {/* Clean Live Workbench Panel (no mock macOS bezel) */}
-        <div
-          style={{
-            background: "#ffffff",
-            border: "1px solid #cbd7ee",
-            borderRadius: 20,
-            overflow: "hidden",
-            boxShadow: "0 24px 60px rgba(15, 23, 42, 0.08)",
-          }}
-        >
-          {/* Live Status Header Bar */}
-          <div className="bs-laptop-toolbar" style={{ padding: "12px 18px", background: "#071129", color: "#ffffff" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-              <span
-                style={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: 99,
-                  background: "#10b981",
-                  boxShadow: "0 0 8px #10b981",
-                }}
-              />
-              <strong style={{ fontSize: 13.5 }}>Live AMFI Fund Workstation</strong>
-              <span className="font-mono-num" style={{ fontSize: 12, color: "#93c5fd" }}>
-                · {filteredFunds.length} of {funds.length} matched schemes
-              </span>
-            </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              {navStats?.total_daily_rows ? (
-                <span className="bs-pill font-mono-num" style={{ background: "rgba(255,255,255,0.1)", color: "#e2e8f0", fontSize: 11 }}>
-                  {navStats.total_daily_rows.toLocaleString("en-IN")} daily NAV rows
+        {/* Signature MacBook Hardware Workbench wrapping Live Interactive Workstation */}
+        <div className="bs-laptop-bezel">
+          <div className="bs-laptop-screen">
+            {/* Live Status Header Bar */}
+            <div className="bs-laptop-toolbar" style={{ padding: "11px 18px", background: "#071129", color: "#ffffff" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <span
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: 99,
+                    background: "#10b981",
+                    boxShadow: "0 0 8px #10b981",
+                  }}
+                />
+                <strong style={{ fontSize: 13.5 }}>Live AMFI Fund Workstation</strong>
+                <span className="font-mono-num" style={{ fontSize: 12, color: "#93c5fd" }}>
+                  · {filteredFunds.length} of {funds.length} matched schemes
                 </span>
-              ) : null}
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                {navStats?.total_daily_rows ? (
+                  <span className="bs-pill font-mono-num" style={{ background: "rgba(255,255,255,0.1)", color: "#e2e8f0", fontSize: 11 }}>
+                    {navStats.total_daily_rows.toLocaleString("en-IN")} daily NAV rows
+                  </span>
+                ) : null}
+              </div>
             </div>
-          </div>
 
           <div className="bs-laptop-body">
             <div className="bs-laptop-grid">
@@ -457,7 +450,7 @@ export function LaptopExplorerSection({
                     </div>
                   </div>
 
-                  <ExplorerTradingChart
+                  <RebasedDualCurve
                     primary={fundDetail?.fund_curve ?? []}
                     secondary={fundDetail?.benchmark_curve ?? []}
                     primaryLabel={shortenSchemeName(selectedSummary?.scheme_name, 26)}
@@ -684,6 +677,7 @@ export function LaptopExplorerSection({
                 )}
               </div>
             </div>
+          </div>
           </div>
         </div>
       </div>

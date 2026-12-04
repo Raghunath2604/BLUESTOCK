@@ -40,7 +40,7 @@ def _synthesize_with_gemini(question: str, verified: dict[str, Any], api_key: st
     """Optionally refine summary/bullets with Gemini constrained strictly to verified metrics."""
     primary = os.getenv("BLUESTOCK_GEMINI_MODEL", "gemini-flash-lite-latest").strip() or "gemini-flash-lite-latest"
     candidates: list[str] = []
-    for m in (primary, "gemini-3.5-flash-lite", "gemini-flash-latest"):
+    for m in (primary, "gemini-3.5-flash-lite"):
         if m and m not in candidates:
             candidates.append(m)
     compact_ctx = {
@@ -49,13 +49,15 @@ def _synthesize_with_gemini(question: str, verified: dict[str, Any], api_key: st
         "summary": verified.get("summary"),
         "key_metrics": verified.get("key_metrics"),
         "bullets": verified.get("bullets"),
+        "context_facts": verified.get("context_facts"),
         "disclaimer": verified.get("disclaimer"),
     }
     sys_prompt = (
-        "You are Bluestock AI, a SEBI-mindful quantitative mutual fund research assistant. "
+        "You are Bluestock AI, a concise SEBI-mindful quantitative mutual fund research assistant. "
         "Respond strictly using numbers present in VERIFIED_CONTEXT; never invent numbers, returns, rankings, or guarantees. "
+        "Cite exact overall Rank numbers as printed (e.g. Overall Rank #25) rather than calling a category leader '#1 overall'. "
         "Keep Historical Facts separate from Model Signals and Scenario Assumptions. "
-        "Return a compact JSON object with keys: headline (string), summary (2-3 crisp sentences), "
+        "Return a compact JSON object with keys: headline (string), summary (2-3 crisp sentences directly answering USER_QUESTION), "
         "bullets (2-4 concise actionable strings), and follow_ups (2 short user follow-up questions)."
     )
     body = json.dumps(
@@ -73,50 +75,44 @@ def _synthesize_with_gemini(question: str, verified: dict[str, Any], api_key: st
             ],
             "generationConfig": {
                 "temperature": 0.2,
-                "maxOutputTokens": 450,
+                "maxOutputTokens": 550,
                 "responseMimeType": "application/json",
             },
         }
     ).encode("utf-8")
 
+    deadline = time.monotonic() + 5.5
     for model in candidates:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0.6:
+            break
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        for attempt in range(2):
-            req = urllib.request.Request(
-                url,
-                data=body,
-                headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
-                method="POST",
-            )
-            try:
-                with urllib.request.urlopen(req, timeout=8.5) as resp:
-                    raw = json.loads(resp.read().decode("utf-8"))
-                text = str(raw["candidates"][0]["content"]["parts"][0]["text"]).strip()
-                if text.startswith("```"):
-                    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.DOTALL).strip()
-                parsed = json.loads(text)
-                if isinstance(parsed, dict) and parsed.get("summary"):
-                    return {
-                        **verified,
-                        "ai_engine": model,
-                        "ai_mode": "live-gemini",
-                        "gemini_configured": True,
-                        "headline": str(parsed.get("headline") or verified["headline"]),
-                        "summary": str(parsed["summary"]),
-                        "bullets": [str(b) for b in (parsed.get("bullets") or verified["bullets"])][:4],
-                        "follow_ups": [str(f) for f in (parsed.get("follow_ups") or verified["follow_ups"])][:3],
-                    }
-                break
-            except urllib.error.HTTPError as exc:
-                if exc.code in (429, 500, 502, 503, 504) and attempt == 0:
-                    time.sleep(0.35)
-                    continue
-                break
-            except (urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError, TypeError):
-                if attempt == 0:
-                    time.sleep(0.25)
-                    continue
-                break
+        req = urllib.request.Request(
+            url,
+            data=body,
+            headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=min(3.5, remaining)) as resp:
+                raw = json.loads(resp.read().decode("utf-8"))
+            text = str(raw["candidates"][0]["content"]["parts"][0]["text"]).strip()
+            if text.startswith("```"):
+                text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.DOTALL).strip()
+            parsed = json.loads(text)
+            if isinstance(parsed, dict) and parsed.get("summary"):
+                return {
+                    **verified,
+                    "ai_engine": model,
+                    "ai_mode": "live-gemini",
+                    "gemini_configured": True,
+                    "headline": str(parsed.get("headline") or verified["headline"]),
+                    "summary": str(parsed["summary"]),
+                    "bullets": [str(b) for b in (parsed.get("bullets") or verified["bullets"])][:4],
+                    "follow_ups": [str(f) for f in (parsed.get("follow_ups") or verified["follow_ups"])][:3],
+                }
+        except (urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError, TypeError):
+            continue
     return {
         **verified,
         "ai_engine": "bluestock-quant",
@@ -175,19 +171,70 @@ def solve_required_sip(
     return float(sip_step), float(sip_flat), float(target_nom)
 
 
+_STOP_TOKENS = {
+    "fund", "mutual", "plan", "direct", "growth", "why", "rank", "does", "compare", "with",
+    "what", "how", "best", "top", "show", "the", "for", "and", "versus", "between", "should",
+    "invest", "which", "better", "right", "now", "about", "explain", "scheme", "schemes",
+}
+
+
+_GENERIC_CAT_WORDS = {
+    "large", "mid", "small", "flexi", "multi", "cap", "hybrid", "debt", "index", "elss",
+    "tax", "saver", "advantage", "balanced", "liquid", "overnight", "short", "corporate",
+    "gilt", "value", "contra", "focused", "equity", "arbitrage", "duration", "nifty", "to", "in",
+}
+
+
 def _match_funds_in_text(text: str, funds: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    q = text.lower()
-    tokens = [t for t in re.findall(r"[a-z0-9]{3,}", q) if t not in {"fund", "mutual", "plan", "direct", "growth", "why", "rank", "does", "compare", "with", "what", "how", "best", "top", "show", "the", "for", "and"}]
-    scored: list[tuple[int, dict[str, Any]]] = []
-    for f in funds:
-        name = str(f.get("scheme_name") or "").lower()
-        amc = str(f.get("amc") or "").lower()
-        cat = str(f.get("category") or "").lower()
-        hits = sum(2 if t in name else (1 if (t in amc or t in cat) else 0) for t in tokens)
-        if hits >= 2 or (tokens and any(t in name and len(t) >= 5 for t in tokens)):
-            scored.append((hits, f))
-    scored.sort(key=lambda x: (-x[0], x[1].get("rank") or 9999))
-    return [x[1] for x in scored[:4]]
+    q = text.lower().replace("ppfas", "parag parikh")
+    clauses = re.split(r"\b(?:vs\.?|versus|against|or)\b|,", q)
+    out: list[dict[str, Any]] = []
+    seen_ids: set[int] = set()
+
+    for clause in clauses:
+        tokens = [t for t in re.findall(r"[a-z0-9]{2,}", clause) if t not in _STOP_TOKENS]
+        spec_tokens = [t for t in tokens if len(t) >= 3 and t not in _GENERIC_CAT_WORDS]
+        if not spec_tokens:
+            continue
+        scored: list[tuple[int, int, dict[str, Any]]] = []
+        for f in funds:
+            name = str(f.get("scheme_name") or "").lower()
+            amc = str(f.get("amc") or "").lower()
+            cat = str(f.get("category") or "").lower()
+            if not any((t in name or t in amc) for t in spec_tokens):
+                continue
+            hits = sum(3 if t in name else (2 if t in amc else (1 if t in cat else 0)) for t in tokens)
+            if hits >= 3:
+                scored.append((hits, -(f.get("rank") or 9999), f))
+        scored.sort(key=lambda x: (-x[0], -x[1]))
+        if scored:
+            best = scored[0][2]
+            fid = int(best["fund_id"])
+            if fid not in seen_ids:
+                out.append(best)
+                seen_ids.add(fid)
+
+    if len(out) < 2 and len(clauses) == 1:
+        tokens = [t for t in re.findall(r"[a-z0-9]{3,}", q) if t not in _STOP_TOKENS]
+        spec_tokens = [t for t in tokens if t not in _GENERIC_CAT_WORDS]
+        if spec_tokens:
+            scored_all: list[tuple[int, int, dict[str, Any]]] = []
+            for f in funds:
+                fid = int(f["fund_id"])
+                if fid in seen_ids:
+                    continue
+                name = str(f.get("scheme_name") or "").lower()
+                amc = str(f.get("amc") or "").lower()
+                cat = str(f.get("category") or "").lower()
+                if not any((t in name or t in amc) for t in spec_tokens):
+                    continue
+                hits = sum(3 if t in name else (2 if t in amc else (1 if t in cat else 0)) for t in tokens)
+                if hits >= 3:
+                    scored_all.append((hits, -(f.get("rank") or 9999), f))
+            scored_all.sort(key=lambda x: (-x[0], -x[1]))
+            for _, _, f in scored_all[: 4 - len(out)]:
+                out.append(f)
+    return out[:4]
 
 
 def _parse_sip_query(text: str) -> dict[str, Any]:
@@ -395,49 +442,136 @@ def _deterministic_answer(
             "disclaimer": "Embargoed walk-forward out-of-sample metrics shown transparently; never guarantees future rankings.",
         }
 
-    # 4. Specific Fund / Explain Drivers / Benchmark Comparison Intent
+    # 4. Compare 2+ Specific Matched Funds Intent ("Parag Parikh vs HDFC Flexi Cap")
     matched = _match_funds_in_text(q, funds)
-    if matched and not any(w in ql for w in ("top ", "best ", "list", "compare", "category")):
+    is_compare_q = any(w in ql for w in ("compare", " vs ", " vs.", "versus", "difference", "better between"))
+    if len(matched) >= 2 and (is_compare_q or len(matched) >= 2):
+        f1, f2 = matched[0], matched[1]
+        leader = f1 if (f1.get("rank") or 9999) <= (f2.get("rank") or 9999) else f2
+        sh1 = f"{f1['sharpe_12m']:.2f}" if f1.get("sharpe_12m") is not None else "—"
+        sh2 = f"{f2['sharpe_12m']:.2f}" if f2.get("sharpe_12m") is not None else "—"
+        ter1 = f"{f1['expense_ratio']:.2f}%" if f1.get("expense_ratio") is not None else "—"
+        ter2 = f"{f2['expense_ratio']:.2f}%" if f2.get("expense_ratio") is not None else "—"
+        return {
+            "intent": "fund_compare",
+            "headline": f"{f1['scheme_name'][:26]} vs {f2['scheme_name'][:26]}",
+            "summary": (
+                f"Side-by-side comparison on the {horizon}m walk-forward lens: {f1['scheme_name']} "
+                f"(Overall Rank #{f1.get('rank') or '—'}, Prob {_fmt_pct(f1.get('prob_outperform'), 1)}, 3Y CAGR {_fmt_pct(f1.get('ret_3y_ann'), 1, True)}, 5Y DD {_fmt_pct(f1.get('worst_fall_5y'), 1)}) "
+                f"vs {f2['scheme_name']} (Overall Rank #{f2.get('rank') or '—'}, Prob {_fmt_pct(f2.get('prob_outperform'), 1)}, 3Y CAGR {_fmt_pct(f2.get('ret_3y_ann'), 1, True)}, 5Y DD {_fmt_pct(f2.get('worst_fall_5y'), 1)})."
+            ),
+            "key_metrics": [
+                {"label": f"#{f1.get('rank') or '—'} {f1['scheme_name'][:14]}", "value": f"3Y {_fmt_pct(f1.get('ret_3y_ann'), 1, True)}", "tag": "Fact"},
+                {"label": f"#{f2.get('rank') or '—'} {f2['scheme_name'][:14]}", "value": f"3Y {_fmt_pct(f2.get('ret_3y_ann'), 1, True)}", "tag": "Fact"},
+                {"label": "Higher Model Rank", "value": f"#{leader.get('rank') or '—'} ({_fmt_pct(leader.get('prob_outperform'), 1)})", "tag": "Signal"},
+                {"label": "5Y Max DD Diff", "value": f"{_fmt_pct(f1.get('worst_fall_5y'), 1)} vs {_fmt_pct(f2.get('worst_fall_5y'), 1)}", "tag": "Fact"},
+            ],
+            "bullets": [
+                f"{f1['scheme_name']}: Overall Rank #{f1.get('rank') or '—'}, Sharpe 1Y {sh1}, TER {ter1}.",
+                f"{f2['scheme_name']}: Overall Rank #{f2.get('rank') or '—'}, Sharpe 1Y {sh2}, TER {ter2}.",
+                "Use the Peer Comparator section to inspect aligned index curves and pairwise return correlation across overlapping months.",
+            ],
+            "context_facts": [
+                {
+                    "scheme": f["scheme_name"],
+                    "overall_rank": f.get("rank"),
+                    "category": f.get("category"),
+                    "prob_outperform_pct": round((f.get("prob_outperform") or 0) * 100, 1),
+                    "cagr_3y_pct": round((f.get("ret_3y_ann") or 0) * 100, 1) if f.get("ret_3y_ann") is not None else None,
+                    "max_dd_5y_pct": round((f.get("worst_fall_5y") or 0) * 100, 1) if f.get("worst_fall_5y") is not None else None,
+                    "sharpe_1y": f.get("sharpe_12m"),
+                    "ter_pct": f.get("expense_ratio"),
+                }
+                for f in matched[:2]
+            ],
+            "follow_ups": [
+                f"Why does {leader['scheme_name'][:28]} rank #{leader.get('rank') or '—'}?",
+                "How does my active portfolio perform in Crash stress?",
+            ],
+            "disclaimer": "Past NAV CAGR and walk-forward scores do not guarantee future relative outperformance.",
+        }
+
+    # 5. Single Fund Explain Intent
+    if len(matched) >= 1 and not any(w in ql for w in ("top ", "best ", "list", "category")):
         f = matched[0]
         use_detail = selected_detail if (selected_fund and int(f["fund_id"]) == int(selected_fund["fund_id"])) else None
         drv = (use_detail or {}).get("drivers") or []
-        top_drv = ", ".join(f"{d['label']} ({d['impact_pts']:+.1f} pts)" for d in drv[:3]) or "Low expense ratio, trailing risk-adjusted consistency, and peer rank relative to training median"
+        top_drv = ", ".join(f"{d['label']} ({d['impact_pts']:+.1f} pts)" for d in drv[:3]) or "Expense ratio, trailing risk-adjusted consistency, and peer rank relative to training median"
         return {
             "intent": "fund_explain",
             "headline": f"{f['scheme_name']} (#{f.get('rank') or '—'} · {horizon}m)",
             "summary": (
-                f"{f['category']} scheme carrying {_fmt_pct(f.get('prob_outperform'), 1)} outperformance probability ({f.get('confidence_label') or 'empirical interval'}) "
-                f"with 3Y CAGR {_fmt_pct(f.get('ret_3y_ann'), 1, True)}, 5Y Max DD {_fmt_pct(f.get('worst_fall_5y'), 1)}, and 12m Sharpe "
-                f"{f['sharpe_12m']:.2f}." if f.get("sharpe_12m") is not None else
-                f"{f['category']} scheme carrying {_fmt_pct(f.get('prob_outperform'), 1)} outperformance probability and 3Y CAGR {_fmt_pct(f.get('ret_3y_ann'), 1, True)}."
+                f"{f['category']} scheme carrying Overall Rank #{f.get('rank') or '—'} and {_fmt_pct(f.get('prob_outperform'), 1)} outperformance probability "
+                f"({f.get('confidence_label') or 'empirical interval'}) with 3Y CAGR {_fmt_pct(f.get('ret_3y_ann'), 1, True)}, "
+                f"5Y Max DD {_fmt_pct(f.get('worst_fall_5y'), 1)}, and 12m Sharpe {f['sharpe_12m']:.2f}."
+                if f.get("sharpe_12m") is not None
+                else f"{f['category']} scheme carrying Overall Rank #{f.get('rank') or '—'} and {_fmt_pct(f.get('prob_outperform'), 1)} outperformance probability with 3Y CAGR {_fmt_pct(f.get('ret_3y_ann'), 1, True)}."
             ),
             "key_metrics": [
-                {"label": "Outperform Prob", "value": _fmt_pct(f.get("prob_outperform"), 1), "tag": "Signal"},
+                {"label": "Overall Rank", "value": f"#{f.get('rank') or '—'}", "tag": "Signal"},
+                {"label": "Outperform Prob", "value": _fmt_pct(f.get('prob_outperform'), 1), "tag": "Signal"},
                 {"label": "3Y CAGR", "value": _fmt_pct(f.get("ret_3y_ann"), 1, True), "tag": "Fact"},
                 {"label": "5Y Worst DD", "value": _fmt_pct(f.get("worst_fall_5y"), 1), "tag": "Fact"},
-                {"label": "Expense Ratio", "value": f"{f['expense_ratio']:.2f}%" if f.get("expense_ratio") is not None else "—", "tag": "Fact"},
             ],
             "bullets": [
                 f"Key model drivers: {top_drv}.",
-                f"Assigned benchmark: {f.get('benchmark', 'NIFTY 500')} · AUM {_fmt_inr(float(f['aum_cr']) * 1e7) if f.get('aum_cr') else '—'}.",
+                f"Assigned benchmark: {f.get('benchmark', 'NIFTY 500')} · TER {f['expense_ratio']:.2f}%." if f.get("expense_ratio") is not None else f"Assigned benchmark: {f.get('benchmark', 'NIFTY 500')}.",
             ],
             "follow_ups": [
-                f"Compare top {f['category']} funds",
+                f"Compare {f['scheme_name'][:24]} vs Parag Parikh Flexi Cap",
                 "How does my active portfolio handle a Crash shock?",
             ],
             "disclaimer": "Past returns and walk-forward model probabilities do not guarantee future fund performance.",
         }
 
-    # 5. Category Leaders / Top Picks / Compare Default Intent
-    cat_filter = None
-    for cat in sorted({str(f.get("category") or "") for f in funds if f.get("category")}):
-        if cat.lower() in ql:
-            cat_filter = cat
-            break
+    # 6. Category Leaders / Multi-Category Choice ("small cap vs flexi cap")
+    all_cats = sorted({str(f.get("category") or "") for f in funds if f.get("category")})
+    matched_cats = [c for c in all_cats if c.lower() in ql]
+    bm_500 = next((b for b in benchmarks if "500" in str(b.get("name", ""))), benchmarks[0] if benchmarks else None)
+
+    if len(matched_cats) >= 2:
+        cat_rows = []
+        bullets_out = []
+        for cat_name in matched_cats[:3]:
+            sub = [f for f in funds if f.get("category") == cat_name]
+            sub.sort(key=lambda x: (x.get("rank") or 9999, -(x.get("prob_outperform") or 0.0)))
+            c_3y = [float(f["ret_3y_ann"]) for f in sub if f.get("ret_3y_ann") is not None]
+            c_dd = [float(f["worst_fall_5y"]) for f in sub if f.get("worst_fall_5y") is not None]
+            avg_3y = sum(c_3y) / len(c_3y) if c_3y else None
+            avg_dd = sum(c_dd) / len(c_dd) if c_dd else None
+            top_c = sub[0] if sub else None
+            cat_rows.append((cat_name, avg_3y, avg_dd, top_c))
+            if top_c:
+                bullets_out.append(
+                    f"{cat_name} ({len(sub)} schemes): Avg 3Y CAGR {_fmt_pct(avg_3y, 1, True)}, Avg 5Y Worst DD {_fmt_pct(avg_dd, 1)} · Category leader: {top_c['scheme_name']} (Overall Rank #{top_c.get('rank') or '—'}, Prob {_fmt_pct(top_c.get('prob_outperform'), 1)}, 3Y {_fmt_pct(top_c.get('ret_3y_ann'), 1, True)})."
+                )
+        return {
+            "intent": "category_compare",
+            "headline": f"{matched_cats[0]} vs {matched_cats[1]} ({horizon}m Cohort Comparison)",
+            "summary": (
+                f"Comparing verified historical drawdown and return profiles across {' and '.join(matched_cats[:2])}: "
+                + " | ".join(f"{c}: Avg 3Y {_fmt_pct(a3, 1, True)}, Avg 5Y DD {_fmt_pct(add, 1)}" for c, a3, add, _ in cat_rows)
+                + "."
+            ),
+            "key_metrics": [
+                {"label": f"{c} Avg 3Y", "value": _fmt_pct(a3, 1, True), "tag": "Fact"}
+                for c, a3, _, _ in cat_rows[:2]
+            ] + [
+                {"label": f"{c} Avg DD", "value": _fmt_pct(add, 1), "tag": "Fact"}
+                for c, _, add, _ in cat_rows[:2]
+            ],
+            "bullets": bullets_out,
+            "follow_ups": [
+                f"Show top {matched_cats[0]} schemes right now",
+                "How does my active portfolio perform in Crash stress?",
+            ],
+            "disclaimer": "Historical category averages and drawdowns reflect realized NAV volatility; balance return targets with drawdown tolerance.",
+        }
+
+    cat_filter = matched_cats[0] if len(matched_cats) == 1 else None
     cohort = [f for f in funds if (cat_filter is None or f.get("category") == cat_filter)]
     cohort.sort(key=lambda x: (x.get("rank") or 9999, -(x.get("prob_outperform") or 0.0)))
     top_slice = cohort[:4]
-    bm_500 = next((b for b in benchmarks if "500" in str(b.get("name", ""))), benchmarks[0] if benchmarks else None)
 
     if selected_fund and not cat_filter and any(w in ql for w in ("why", "rank", "selected", "this fund", "driver")):
         drv = (selected_detail or {}).get("drivers") or []

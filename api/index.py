@@ -809,7 +809,7 @@ def plan_sip(req: SipPlanRequest) -> dict[str, Any]:
 @app.post("/api/ai/ask")
 def ai_ask(req: AiAskRequest) -> dict[str, Any]:
     ov = overview(horizon=req.horizon)
-    lst = list_funds(horizon=req.horizon, category="All", search="", limit=200)
+    lst = list_funds(horizon=req.horizon, category="All", search="", limit=250)
     funds_list = lst.get("funds", [])
     sel_fund = None
     sel_detail = None
@@ -821,6 +821,23 @@ def ai_ask(req: AiAskRequest) -> dict[str, Any]:
             except HTTPException:
                 sel_detail = None
 
+    port_res = req.portfolio_result
+    ql = req.question.lower()
+    if port_res is None and len(ov.get("default_portfolio_ids", [])) >= 2 and any(
+        w in ql for w in ("portfolio", "crash", "stress", "diversif", "risk parity", "allocation", "weight", "basket")
+    ):
+        try:
+            port_res = optimize_portfolio(
+                PortfolioOptimizeRequest(
+                    fund_ids=ov["default_portfolio_ids"],
+                    objective="risk_parity" if "parity" in ql else "max_sharpe",
+                    scenario="crash" if "crash" in ql else ("bear" if "bear" in ql else "base"),
+                    lookback_y=3,
+                )
+            )
+        except HTTPException:
+            port_res = None
+
     return _clean_json(
         copilot.answer_question(
             question=req.question,
@@ -829,6 +846,6 @@ def ai_ask(req: AiAskRequest) -> dict[str, Any]:
             funds=funds_list,
             selected_fund=sel_fund,
             selected_detail=sel_detail,
-            portfolio_result=req.portfolio_result,
+            portfolio_result=port_res,
         )
     )
