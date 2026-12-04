@@ -109,7 +109,14 @@ def build_features(
     rf: float = 0.065,
     benchmarks: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """Compute month-end features strictly from data on or before each as-of date."""
+    """Compute month-end causal features strictly from data on or before each as-of date.
+
+    Conventions & Assumptions:
+    - Trailing return windows (`WINDOWS`) use 21/63/126/252/756 trading-row counts on forward-filled daily NAV.
+    - Volatility, Sharpe, Sortino, CAPM beta/alpha use 252 trading-day annualisation with `min_periods=200`.
+    - `sip_xirr_3y` solves annualized monthly SIP IRR over trailing 36 month-end NAVs via Newton-Raphson.
+    - Limitations: assumes growth-option NAVs and unadjusted expense/AUM snapshots as stored in `funds`.
+    """
     nav = nav.sort_index()
     r = nav.pct_change()
     f = {k: nav / nav.shift(d) - 1 for k, d in WINDOWS.items()}

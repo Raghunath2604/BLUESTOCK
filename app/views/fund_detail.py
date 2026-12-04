@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 
 from app import state
@@ -18,7 +19,7 @@ from app.ui_theme import (
     render_disclosure_footer,
     render_page_header,
 )
-from bluestock import sip
+from bluestock import metrics, sip
 
 
 def render(cfg, status: dict) -> None:
@@ -74,38 +75,81 @@ def render(cfg, status: dict) -> None:
                 label_visibility="collapsed",
                 key="fd_period",
             ) or "3 years"
-            days_map = {"1 month": 21, "6 months": 126, "1 year": 252, "3 years": 756, "5 years": 1260, "Since launch": 100000}
-            f_ser = nav[fid].dropna().tail(days_map[period]) if fid in nav.columns else pd.Series(dtype=float)
+            months_map = {"1 month": 1, "6 months": 6, "1 year": 12, "3 years": 36, "5 years": 60, "Since launch": None}
+            full_f_ser = nav[fid].dropna() if fid in nav.columns else pd.Series(dtype=float)
+            f_ser = metrics.slice_calendar_window(full_f_ser, months=months_map[period])
             b_ser = bm[bm_name].dropna() if not bm.empty and bm_name in bm.columns else None
             st.plotly_chart(plot_rebased_comparison(f_ser, b_ser, str(row["scheme_name"]), bm_name, height=240), width="stretch", config={"displayModeBar": False}, key="fd_nav_chart")
 
-            # 4 headline metrics (true calendar 3-year benchmark CAGR)
-            bm_ret_3y = None
-            if b_ser is not None and len(b_ser) >= 2:
-                target_3y = b_ser.index[-1] - pd.DateOffset(years=3)
-                if b_ser.index[0] <= target_3y:
-                    idx_pos = min(int(b_ser.index.searchsorted(target_3y)), len(b_ser) - 1)
-                    base_val = float(b_ser.iloc[idx_pos])
-                    if base_val > 0:
-                        bm_ret_3y = float((float(b_ser.iloc[-1]) / base_val) ** (1 / 3) - 1)
+            rf_val = float(ss.get("risk_free_rate", cfg.risk_free_rate))
+            risk_sum = metrics.fund_risk_summary(full_f_ser, b_ser, rf=rf_val)
+            bm_ret_3y = risk_sum.get("bm_ret_3y")
             k1, k2, k3, k4 = st.columns(4)
-            r3 = row.get("ret_3y_ann")
+            r3 = risk_sum.get("ret_3y") if risk_sum.get("ret_3y") is not None else row.get("ret_3y_ann")
             r3_col = TOKENS["gain"] if pd.notna(r3) and r3 >= 0 else TOKENS["loss"]
             with k1:
-                st.markdown(f"<div class='bs-kpi-label'>3-year return</div><div class='bs-kpi-value' style='font-size:24px;color:{r3_col};'>{format_pct(r3, 1)}</div>", unsafe_allow_html=True)
+                st.markdown(f"<div class='bs-kpi-label'>3-year CAGR</div><div class='bs-kpi-value' style='font-size:24px;color:{r3_col};'>{format_pct(r3, 1)}</div>", unsafe_allow_html=True)
             with k2:
-                st.markdown(f"<div class='bs-kpi-label'>Benchmark</div><div class='bs-kpi-value' style='font-size:24px;color:{TOKENS['ink']};'>{format_pct(bm_ret_3y, 1)}</div>", unsafe_allow_html=True)
+                st.markdown(f"<div class='bs-kpi-label'>Benchmark CAGR</div><div class='bs-kpi-value' style='font-size:24px;color:{TOKENS['ink']};'>{format_pct(bm_ret_3y, 1)}</div>", unsafe_allow_html=True)
             with k3:
-                st.markdown(f"<div class='bs-kpi-label'>Worst fall</div><div class='bs-kpi-value' style='font-size:24px;color:{TOKENS['loss']};'>{format_pct(row.get('worst_fall_5y'), 1, signed=True)}</div>", unsafe_allow_html=True)
+                wf5 = risk_sum.get("max_dd_5y") if risk_sum.get("max_dd_5y") is not None else row.get("worst_fall_5y")
+                st.markdown(f"<div class='bs-kpi-label'>Worst fall (5y)</div><div class='bs-kpi-value' style='font-size:24px;color:{TOKENS['loss']};'>{format_pct(wf5, 1, signed=True)}</div>", unsafe_allow_html=True)
             with k4:
-                sh = f"{row['sharpe_12m']:.2f}" if pd.notna(row.get("sharpe_12m")) else "-"
-                st.markdown(f"<div class='bs-kpi-label'>Sharpe ratio</div><div class='bs-kpi-value' style='font-size:24px;'>{sh}</div>", unsafe_allow_html=True)
+                sh_val = risk_sum.get("sharpe_1y") if risk_sum.get("sharpe_1y") is not None else row.get("sharpe_12m")
+                sh = f"{sh_val:.2f}" if pd.notna(sh_val) else "-"
+                st.markdown(f"<div class='bs-kpi-label'>Sharpe (1y)</div><div class='bs-kpi-value' style='font-size:24px;'>{sh}</div>", unsafe_allow_html=True)
+
+            if risk_sum:
+                with st.expander("Risk-adjusted metrics & rolling benchmark comparison"):
+                    def _fmt_ratio(v) -> str:
+                        return f"{v:.2f}" if v is not None and pd.notna(v) else "-"
+
+                    rtbl = (
+                        "<table class='bs-table'><thead><tr><th>Metric</th><th style='text-align:right;'>Value</th>"
+                        "<th>Benchmark / Relative</th><th style='text-align:right;'>Value</th></tr></thead><tbody>"
+                        f"<tr><td>1y volatility</td><td style='text-align:right;'>{format_pct(risk_sum.get('vol_1y'), 1)}</td>"
+                        f"<td>CAPM Beta (1y)</td><td style='text-align:right;'>{_fmt_ratio(risk_sum.get('beta_1y'))}</td></tr>"
+                        f"<tr><td>Sortino ratio (1y)</td><td style='text-align:right;'>{_fmt_ratio(risk_sum.get('sortino_1y'))}</td>"
+                        f"<td>Jensen's Alpha (1y)</td><td style='text-align:right;'>{format_pct(risk_sum.get('alpha_1y'), 1, signed=True)}</td></tr>"
+                        f"<tr><td>Calmar ratio (3y)</td><td style='text-align:right;'>{_fmt_ratio(risk_sum.get('calmar_3y'))}</td>"
+                        f"<td>Tracking error (1y)</td><td style='text-align:right;'>{format_pct(risk_sum.get('tracking_error_1y'), 1)}</td></tr>"
+                        f"<tr><td>Since-launch CAGR</td><td style='text-align:right;'>{format_pct(risk_sum.get('ret_since_launch'), 1)}</td>"
+                        f"<td>Information ratio (1y)</td><td style='text-align:right;'>{_fmt_ratio(risk_sum.get('information_ratio_1y'))}</td></tr>"
+                        "</tbody></table>"
+                    )
+                    st.markdown(rtbl, unsafe_allow_html=True)
+                    roll_df = metrics.rolling_risk_return(full_f_ser, b_ser, window_months=12, rf=rf_val)
+                    if not roll_df.empty:
+                        fig_roll = go.Figure()
+                        fig_roll.add_trace(
+                            go.Scatter(
+                                x=roll_df["asof_date"], y=roll_df["fund_roll_ret"] * 100.0,
+                                mode="lines", line={"color": TOKENS["cobalt"], "width": 2.0}, name="Fund rolling 1y",
+                            )
+                        )
+                        if "bm_roll_ret" in roll_df.columns:
+                            fig_roll.add_trace(
+                                go.Scatter(
+                                    x=roll_df["asof_date"], y=roll_df["bm_roll_ret"] * 100.0,
+                                    mode="lines", line={"color": TOKENS["muted"], "width": 1.3, "dash": "dot"}, name=bm_name,
+                                )
+                            )
+                        fig_roll.update_layout(
+                            height=180,
+                            margin={"l": 40, "r": 12, "t": 10, "b": 24},
+                            paper_bgcolor="#FFFFFF",
+                            plot_bgcolor="#FFFFFF",
+                            showlegend=False,
+                            font={"family": "Source Sans Pro, sans-serif", "size": 11, "color": TOKENS["muted"]},
+                            yaxis={"ticksuffix": "%", "gridcolor": "#EDF1F7", "zeroline": True, "zerolinecolor": TOKENS["rule"], "fixedrange": True},
+                            xaxis={"showgrid": False, "linecolor": TOKENS["rule"], "fixedrange": True},
+                        )
+                        st.plotly_chart(fig_roll, width="stretch", config={"displayModeBar": False}, key="fd_roll_chart")
 
         with st.container(border=True):
             sip_amt_ref = float(ss.get("sim_sip", 15000.0))
             cur_style = ss.get("currency_style", "lakh_crore")
             st.markdown("<div class='bs-panel-title'>Real-NAV systematic SIP track</div>", unsafe_allow_html=True)
-            full_f_ser = nav[fid].dropna() if fid in nav.columns else pd.Series(dtype=float)
             bt_summary, bt_sched = sip.historical_sip_backtest(full_f_ser, monthly_amount=sip_amt_ref)
             if bt_summary.empty:
                 st.markdown(

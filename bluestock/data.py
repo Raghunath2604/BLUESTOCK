@@ -9,7 +9,7 @@ from typing import Any
 
 import pandas as pd
 
-from . import db
+from . import db, metrics
 
 
 def nav_wide(con: sqlite3.Connection, fund_ids: Iterable[int] | None = None) -> pd.DataFrame:
@@ -171,24 +171,16 @@ def load_fund_screener_data(
         s = nav[fid].dropna() if not nav.empty and fid in nav.columns else pd.Series(dtype=float)
         if len(s) >= 2:
             days = max(1, (s.index[-1] - s.index[0]).days)
-            years_hist = days / 365.25
+            years_hist = days / metrics.CALENDAR_DAYS_PER_YEAR
         else:
             years_hist = 0.0
 
-        def _ann_ret(n_days: int, yrs: float, series: pd.Series = s) -> float | None:
-            if len(series) <= n_days:
-                return None
-            ratio = float(series.iloc[-1] / series.iloc[-1 - n_days])
-            return ratio ** (1.0 / yrs) - 1.0 if ratio > 0 else None
-
-        r1 = _ann_ret(252, 1.0)
-        r3 = _ann_ret(756, 3.0)
-        r5 = _ann_ret(1260, 5.0)
-        tail_5y = s.iloc[-1260:] if len(s) >= 20 else s
-        if len(tail_5y) >= 20:
-            worst_fall = float((tail_5y / tail_5y.cummax() - 1.0).min())
-        else:
-            worst_fall = None
+        r1 = metrics.cagr(s, years=1)
+        r3 = metrics.cagr(s, years=3)
+        r5 = metrics.cagr(s, years=5)
+        tail_5y = metrics.slice_calendar_window(s, months=60)
+        worst_fall = metrics.max_drawdown(tail_5y.to_numpy(dtype=float)) if len(tail_5y) >= 2 else None
+        calmar_3y = metrics.calmar(s, years=3)
 
         records.append(
             {
@@ -197,6 +189,7 @@ def load_fund_screener_data(
                 "ret_3y_ann": r3,
                 "ret_5y_ann": r5,
                 "worst_fall_5y": worst_fall,
+                "calmar_3y": calmar_3y,
                 "history_years": years_hist,
             }
         )

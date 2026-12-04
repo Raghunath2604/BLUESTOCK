@@ -158,3 +158,87 @@ def test_config_env_overrides_and_architecture_boundaries(tmp_path, monkeypatch)
         txt = p.read_text(encoding="utf-8")
         assert not re.search(r"\bfrom scripts\b|\bimport scripts\b", txt), f"UI layer imports CLI scripts in {p}"
         assert not re.search(r"\bsqlite3\b|\bread_sql\b|\.execute\(", txt), f"UI layer runs SQL directly in {p}"
+
+
+def test_financial_metrics_formulas_and_edge_cases(tmp_path):
+    from bluestock import data, db, ingest, metrics
+
+    # 1. Exact calendar-date CAGR even on sparse/holiday-gapped business-day series
+    dates = pd.bdate_range("2022-01-03", "2026-01-05")
+    start_dt = dates[0]
+    days_elapsed = (dates - start_dt).days.to_numpy(dtype=float)
+    nav_12pct = pd.Series(100.0 * (1.12 ** (days_elapsed / metrics.CALENDAR_DAYS_PER_YEAR)), index=dates)
+    cagr_3y = metrics.cagr(nav_12pct, years=3)
+    assert cagr_3y == pytest.approx(0.12, rel=1e-3)
+    assert metrics.cagr(nav_12pct, years=5) is None
+    assert metrics.cagr(nav_12pct.iloc[:1]) is None
+
+    # 2. Volatility, Sharpe, Sortino, and Calmar edge guards
+    assert metrics.annualized_volatility([0.01]) == 0.0
+    assert metrics.sharpe([0.005, 0.005, 0.005], rf=0.065, periods=12) == 0.0
+    assert metrics.sortino([0.02, 0.03, 0.04], rf=0.06, periods=12) == 0.0
+    assert metrics.calmar(nav_12pct, years=3) == 0.0  # monotonic -> 0 drawdown -> safe 0.0
+
+    # Series with an explicit drawdown so Calmar == CAGR / |MDD|
+    dip_vals = nav_12pct.to_numpy(dtype=float).copy()
+    dip_vals[len(dip_vals) // 2] *= 0.80
+    dip_nav = pd.Series(dip_vals, index=dates)
+    expected_calmar = metrics.cagr(dip_nav, years=3) / abs(
+        metrics.max_drawdown(metrics.slice_calendar_window(dip_nav, months=36).to_numpy(dtype=float))
+    )
+    assert metrics.calmar(dip_nav, years=3) == pytest.approx(expected_calmar, rel=1e-6)
+
+    # 3. CAPM Beta/Alpha & Tracking Error / Information Ratio
+    rng = np.random.default_rng(7)
+    r_idx = pd.bdate_range("2025-01-01", periods=60)
+    rf = 0.065
+    bm_r = pd.Series(rng.normal(0.0005, 0.01, size=len(r_idx)), index=r_idx)
+    rf_daily = rf / metrics.TRADING_DAYS_PER_YEAR
+    fund_r = pd.Series(rf_daily + 1.5 * (bm_r - rf_daily), index=r_idx)
+
+    beta, alpha = metrics.capm_beta_alpha(fund_r, bm_r, rf=rf, periods=metrics.TRADING_DAYS_PER_YEAR)
+    assert beta == pytest.approx(1.5, rel=1e-6)
+    assert alpha == pytest.approx(0.0, abs=1e-9)
+    assert metrics.capm_beta_alpha(fund_r.iloc[:10], bm_r.iloc[:10]) == (None, None)
+    flat_bm = pd.Series(0.0002, index=r_idx)
+    assert metrics.capm_beta_alpha(fund_r, flat_bm) == (None, None)
+
+    te, ir = metrics.tracking_error_and_info_ratio(fund_r, bm_r, periods=metrics.TRADING_DAYS_PER_YEAR)
+    assert te is not None and te > 0.0 and ir is not None
+    te_zero, ir_zero = metrics.tracking_error_and_info_ratio(bm_r, bm_r)
+    assert te_zero == 0.0 and ir_zero is None
+
+    # 4. Rolling risk-return & fund_risk_summary
+    bm_nav = pd.Series(1000.0 * (1.09 ** (days_elapsed / metrics.CALENDAR_DAYS_PER_YEAR)), index=dates)
+    roll = metrics.rolling_risk_return(dip_nav, bm_nav, window_months=12, rf=0.065)
+    assert not roll.empty
+    assert {"asof_date", "fund_roll_ret", "fund_roll_vol", "fund_roll_sharpe", "fund_roll_mdd", "excess_roll_ret"} <= set(roll.columns)
+
+    summary = metrics.fund_risk_summary(dip_nav, bm_nav, rf=0.065)
+    assert summary["ret_3y"] is not None
+    assert summary["calmar_3y"] == pytest.approx(expected_calmar, rel=1e-6)
+    assert summary["bm_ret_3y"] == pytest.approx(0.09, rel=1e-3)
+
+    # 5. Screener integration emits calendar-based calmar_3y and returns
+    con = db.connect(tmp_path / "metrics_screener.db")
+    db.init_db(con)
+    nav_df = pd.DataFrame(
+        {
+            "scheme_code": ["F100"] * len(dates),
+            "scheme_name": ["Calendar Edge Fund - Direct - Growth"] * len(dates),
+            "amc": ["Edge AMC"] * len(dates),
+            "category": ["Flexi Cap"] * len(dates),
+            "plan": ["Direct"] * len(dates),
+            "option": ["Growth"] * len(dates),
+            "nav_date": dates,
+            "nav": dip_nav.to_numpy(dtype=float),
+        }
+    )
+    ingest.load_nav(con, nav_df)
+    screener = data.load_fund_screener_data(con)
+    con.close()
+    assert len(screener) == 1
+    assert "calmar_3y" in screener.columns
+    assert screener.loc[0, "ret_3y_ann"] == pytest.approx(summary["ret_3y"], rel=1e-6)
+    assert screener.loc[0, "calmar_3y"] == pytest.approx(summary["calmar_3y"], rel=1e-6)
+
