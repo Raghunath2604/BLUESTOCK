@@ -1,3 +1,5 @@
+"""Systematic Investment Plan (SIP) compounding math, inflation adjustment, XIRR, and historical NAV backtest."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -5,21 +7,96 @@ import pandas as pd
 
 
 def monthly_rate(annual: float) -> float:
-    return (1 + annual) ** (1 / 12) - 1
+    """Convert an effective annual return r into the equivalent monthly compounding rate (1+r)**(1/12)-1."""
+    if annual <= -1.0:
+        raise ValueError("annual return must be greater than -100%")
+    return float((1.0 + annual) ** (1.0 / 12.0) - 1.0)
 
 
-def future_value(c, annual, years, step_up=0.0, v0=0.0):
-    """Monthly SIP c at the start of each month; raised by `step_up` each year."""
-    i, total = monthly_rate(annual), v0 * (1 + monthly_rate(annual)) ** (12 * years)
+def future_value(c: float, annual: float, years: int, step_up: float = 0.0, v0: float = 0.0) -> float:
+    """Exact start-of-month SIP future value with annual step-up and optional starting corpus v0.
+
+    Conventions:
+    - Contributions occur at the start of each month (annuity-due).
+    - Monthly compounding follows effective annual equivalence: i = (1 + annual)**(1/12) - 1.
+    - Step-up raises monthly contribution by `(1 + step_up)**y` in investment year `y` (0-indexed).
+    - Safely handles `annual == 0.0` (exact sum without division by zero).
+    """
+    if years < 0:
+        raise ValueError("years must be non-negative")
+    if c < 0 or v0 < 0:
+        raise ValueError("SIP contribution and initial value must be non-negative")
+    if years == 0:
+        return float(v0)
+
+    i = monthly_rate(annual)
+    if abs(i) <= 1e-12:
+        total = float(v0)
+        for y in range(years):
+            total += 12.0 * float(c) * ((1.0 + step_up) ** y)
+        return float(total)
+
+    total = float(v0) * ((1.0 + i) ** (12 * years))
+    annuity_factor_1y = ((1.0 + i) ** 12 - 1.0) / i * (1.0 + i)
     for y in range(years):
-        total += c * (1 + step_up) ** y * ((1 + i) ** 12 - 1) / i * (1 + i) * (1 + i) ** (12 * (years - 1 - y))
-    return total
+        yearly_sip = float(c) * ((1.0 + step_up) ** y)
+        total += yearly_sip * annuity_factor_1y * ((1.0 + i) ** (12 * (years - 1 - y)))
+    return float(total)
 
 
-def required_sip(goal, annual, years, step_up=0.0, v0=0.0):
-    """FV is linear in c, so the answer is exact."""
-    rest = goal - v0 * (1 + monthly_rate(annual)) ** (12 * years)
-    return max(rest, 0.0) / future_value(1.0, annual, years, step_up)
+def required_sip(
+    goal: float,
+    annual: float,
+    years: int,
+    step_up: float = 0.0,
+    v0: float = 0.0,
+    inflation: float = 0.0,
+    goal_in_today_money: bool = False,
+) -> float:
+    """Solve initial monthly SIP needed to reach `goal` (optionally escalated for `inflation`)."""
+    if years <= 0:
+        raise ValueError("years must be positive")
+    target_nominal = float(goal) * ((1.0 + float(inflation)) ** years) if goal_in_today_money else float(goal)
+    fv_v0 = float(v0) * ((1.0 + monthly_rate(annual)) ** (12 * years))
+    rest = target_nominal - fv_v0
+    denom = future_value(1.0, annual, years, step_up=step_up, v0=0.0)
+    return float(max(rest, 0.0) / max(denom, 1e-12))
+
+
+def inflation_adjusted_value(nominal_value: float, inflation: float, years: float) -> float:
+    """Deflate a future nominal rupee corpus into today's constant purchasing power."""
+    if years <= 0 or inflation <= -1.0:
+        return float(nominal_value)
+    return float(nominal_value / ((1.0 + float(inflation)) ** float(years)))
+
+
+def sip_yearly_schedule(
+    c: float,
+    annual: float,
+    years: int,
+    step_up: float = 0.0,
+    v0: float = 0.0,
+    inflation: float = 0.0,
+) -> pd.DataFrame:
+    """Compute year-by-year principal contributed, investment gains, nominal corpus, and real value."""
+    rows = []
+    cum_invested = float(v0)
+    for y in range(1, int(years) + 1):
+        yearly_contrib = 12.0 * float(c) * ((1.0 + step_up) ** (y - 1))
+        cum_invested += yearly_contrib
+        nom_val = future_value(c, annual, y, step_up=step_up, v0=v0)
+        real_val = inflation_adjusted_value(nom_val, inflation=inflation, years=y)
+        rows.append(
+            {
+                "year": y,
+                "monthly_sip": float(c) * ((1.0 + step_up) ** (y - 1)),
+                "invested": cum_invested,
+                "earnings": max(0.0, nom_val - cum_invested),
+                "nominal_value": nom_val,
+                "real_value": real_val,
+            }
+        )
+    return pd.DataFrame(rows)
 
 
 def _solve_xirr(dates: list[pd.Timestamp], amounts: list[float]) -> float | None:

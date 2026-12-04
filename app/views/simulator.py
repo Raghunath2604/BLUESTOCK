@@ -1,4 +1,4 @@
-"""Screen 7: Simulator — 10,000-path Monte Carlo fan chart, terminal histogram, VaR/CVaR, and goal odds."""
+"""Screen 7: Simulator — Monte Carlo scenarios, step-up SIP, inflation adjustment, VaR/CVaR, and drawdowns."""
 
 from __future__ import annotations
 
@@ -11,12 +11,15 @@ import streamlit as st
 from app import state
 from app.ui_theme import (
     TOKENS,
+    chip_html,
+    esc,
     format_currency,
     format_pct,
     plot_fan_chart,
     render_disclosure_footer,
     render_page_header,
 )
+from bluestock import simulate
 
 
 def render(cfg, status: dict) -> None:
@@ -29,7 +32,7 @@ def render(cfg, status: dict) -> None:
 
     h_l, h_r = st.columns([4, 1.3])
     with h_l:
-        render_page_header("Simulator", "What the next five years could look like, from many possible markets", right_text=date_label)
+        render_page_header("Simulator", "Monte Carlo wealth scenarios with step-up SIPs, inflation adjustment, and drawdown risk", right_text=date_label)
     with h_r:
         change_open = st.toggle("Change assumptions", value=False, key="sim_toggle_assump")
 
@@ -75,17 +78,64 @@ def render(cfg, status: dict) -> None:
                 if st.button("New draw", key="sim_new_seed", width="stretch"):
                     ss["sim_seed"] = int(ss["sim_seed"]) + 1
 
+            s1, s2, s3 = st.columns([1.2, 1.2, 1.8])
+            with s1:
+                step_pct = st.slider("Annual SIP step-up (%)", 0, 20, round(float(ss.get("sim_step_up", 0.0)) * 100), step=1, key="sim_in_step")
+                ss["sim_step_up"] = step_pct / 100.0
+            with s2:
+                infl_pct = st.slider("Inflation assumption (%)", 0, 12, round(float(ss.get("sim_inflation", 0.06)) * 100), step=1, key="sim_in_infl")
+                ss["sim_inflation"] = infl_pct / 100.0
+            with s3:
+                scen_keys = list(simulate.SCENARIO_SPECS.keys())
+                cur_scen = ss.get("sim_scenario", "base")
+                scen_sel = st.selectbox(
+                    "Active market scenario",
+                    scen_keys,
+                    index=scen_keys.index(cur_scen) if cur_scen in scen_keys else 0,
+                    format_func=lambda k: simulate.SCENARIO_SPECS[k]["label"],
+                    key="sim_in_scen",
+                )
+                ss["sim_scenario"] = scen_sel
+
     v0 = float(ss["sim_v0"])
     sip_amt = float(ss["sim_sip"])
     goal = float(ss["sim_goal"])
     months = int(ss["sim_months"])
     n_paths = int(ss["sim_n_paths"])
+    step_up = float(ss.get("sim_step_up", 0.0))
+    inflation = float(ss.get("sim_inflation", 0.06))
+    scenario = str(ss.get("sim_scenario", "base"))
     yrs = months // 12
 
     r_mat = opt["monthly_returns"]
     w_tup = tuple(float(x) for x in opt["weights"])
     sim_sum, used_method, warn_msg = state.get_cached_simulation(
-        r_mat.tobytes(), r_mat.shape, w_tup, v0, sip_amt, goal, months, n_paths, int(ss["sim_seed"]), ss["sim_method"],
+        r_mat.tobytes(),
+        r_mat.shape,
+        w_tup,
+        v0,
+        sip_amt,
+        goal,
+        months,
+        n_paths,
+        int(ss["sim_seed"]),
+        ss["sim_method"],
+        step_up=step_up,
+        scenario=scenario,
+        inflation=inflation,
+    )
+    scen_rows = state.get_cached_scenario_comparison(
+        r_mat.tobytes(),
+        r_mat.shape,
+        w_tup,
+        v0,
+        sip_amt,
+        goal,
+        months,
+        int(ss["sim_seed"]),
+        ss["sim_method"],
+        step_up=step_up,
+        inflation=inflation,
     )
     ss["last_simulation"] = {"summary": sim_sum, "used_method": used_method, "months": months}
 
@@ -100,8 +150,9 @@ def render(cfg, status: dict) -> None:
             with th_l:
                 st.markdown("<div class='bs-panel-title'>Portfolio value, month by month</div>", unsafe_allow_html=True)
             with th_r:
-                st.markdown(f"<div style='text-align:right;font-size:12px;color:{TOKENS['muted']};'>Dark band: middle half of outcomes. Light band: 9 in 10 outcomes.</div>", unsafe_allow_html=True)
-            st.plotly_chart(plot_fan_chart(sim_sum, currency_style=cur_style, height=280), width="stretch", config={"displayModeBar": False}, key="sim_fan_chart")
+                scen_lbl = simulate.SCENARIO_SPECS.get(scenario, {}).get("label", scenario)
+                st.markdown(f"<div style='text-align:right;font-size:12px;color:{TOKENS['muted']};'>{esc(scen_lbl)}</div>", unsafe_allow_html=True)
+            st.plotly_chart(plot_fan_chart(sim_sum, currency_style=cur_style, height=270), width="stretch", config={"displayModeBar": False}, key="sim_fan_chart")
 
         with st.container(border=True):
             hl, hr = st.columns([2, 1])
@@ -134,7 +185,7 @@ def render(cfg, status: dict) -> None:
             x_ticks = np.linspace(x_min, x_max, 5)
             x_labels = [format_currency(t, style=cur_style, short=True) for t in x_ticks]
             fig_h.update_layout(
-                height=210,
+                height=195,
                 margin={"l": 24, "r": 24, "t": 28, "b": 30},
                 paper_bgcolor="#FFFFFF",
                 plot_bgcolor="#FFFFFF",
@@ -151,18 +202,56 @@ def render(cfg, status: dict) -> None:
             )
             st.plotly_chart(fig_h, width="stretch", config={"displayModeBar": False}, key="sim_hist_chart")
 
+        with st.container(border=True):
+            st.markdown("<div class='bs-panel-title'>Market scenario comparison</div>", unsafe_allow_html=True)
+            st.markdown(
+                f"<div class='bs-panel-sub'>Stress-tested across regimes with identical contributions ({format_currency(sim_sum['invested_total'], cur_style)} total invested). Simulated outcomes are not guarantees.</div>",
+                unsafe_allow_html=True,
+            )
+            stbl = [
+                ("<table class='bs-table'><thead><tr>"
+                "<th>Scenario</th><th style='text-align:right;'>5th pct</th>"
+                "<th style='text-align:right;'>Median (nominal)</th>"
+                "<th style='text-align:right;'>Median (today's ₹)</th>"
+                "<th style='text-align:right;'>Goal odds</th>"
+                "<th style='text-align:right;'>Loss odds</th>"
+                "<th style='text-align:right;'>95% worst DD</th>"
+                "</tr></thead><tbody>")
+            ]
+            for sr in scen_rows:
+                is_act = sr["scenario"] == scenario
+                st_b = f"font-weight:600;color:{TOKENS['cobalt']};" if is_act else ""
+                pg_txt = f"{sr['prob_goal'] * 100:.0f}%" if sr.get("prob_goal") is not None else "-"
+                stbl.append(
+                    f"<tr><td style='{st_b}'>{esc(sr['label'])}</td>"
+                    f"<td style='text-align:right;'>{format_currency(sr['p5'], cur_style)}</td>"
+                    f"<td style='text-align:right;{st_b}'>{format_currency(sr['median'], cur_style)}</td>"
+                    f"<td style='text-align:right;'>{format_currency(sr['real_median'], cur_style)}</td>"
+                    f"<td style='text-align:right;'>{pg_txt}</td>"
+                    f"<td style='text-align:right;'>{sr['prob_loss'] * 100:.0f}%</td>"
+                    f"<td style='text-align:right;color:{TOKENS['loss']};'>{format_pct(sr['max_dd_p95'], 1)}</td></tr>"
+                )
+            stbl.append("</tbody></table>")
+            st.markdown("".join(stbl), unsafe_allow_html=True)
+
     with right_col:
         with st.container(border=True):
-            st.markdown(f"<div class='bs-kpi-label'>Chance of reaching {format_currency(goal, cur_style)}</div>", unsafe_allow_html=True)
+            gl, gr = st.columns([2, 1])
+            with gl:
+                st.markdown(f"<div class='bs-kpi-label'>Chance of reaching {format_currency(goal, cur_style)}</div>", unsafe_allow_html=True)
+            with gr:
+                st.markdown(f"<div style='text-align:right;'>{chip_html(scenario.title(), 'tint')}</div>", unsafe_allow_html=True)
             st.markdown(f"<div class='bs-kpi-hero'>{sim_sum['prob_goal'] * 100:.0f}%</div>", unsafe_allow_html=True)
+            real_odds = sim_sum.get("prob_real_goal", sim_sum["prob_goal"])
+            real_med = sim_sum.get("real_terminal_median", sim_sum["terminal_median"])
             st.markdown(
                 f"<div style='font-size:12px;color:{TOKENS['muted']};margin-top:4px;'>"
-                f"Out of {n_paths:,} simulated paths, this many finished above your goal.</div>",
+                f"Real purchasing-power odds ({inflation * 100:.0f}% CPI): <b>{real_odds * 100:.0f}%</b> · Real median: <b>{format_currency(real_med, cur_style)}</b>.</div>",
                 unsafe_allow_html=True,
             )
 
         with st.container(border=True):
-            st.markdown(f"<div class='bs-panel-title'>Outcomes after {yrs} years</div>", unsafe_allow_html=True)
+            st.markdown(f"<div class='bs-panel-title'>Outcomes & downside after {yrs} years</div>", unsafe_allow_html=True)
             var_val = float(sim_sum["var95"])
             cvar_val = float(sim_sum["cvar95"])
             if var_val <= 0 and cvar_val <= 0:
@@ -170,32 +259,33 @@ def render(cfg, status: dict) -> None:
                 risk_txt = f"+{format_currency(abs(var_val), cur_style)} · +{format_currency(abs(cvar_val), cur_style)} surplus"
                 risk_col = TOKENS["gain"]
             else:
-                risk_label = "95% VaR / CVaR (loss vs invested)"
+                risk_label = "95% VaR / CVaR (shortfall)"
                 risk_txt = f"{format_currency(var_val, cur_style)} · {format_currency(cvar_val, cur_style)}"
                 risk_col = TOKENS["ink"]
             out_html = f"""
             <table class='bs-table' style='margin-top:4px;'>
               <tr><td style='color:{TOKENS['muted']};'>Good market (95th)</td><td style='text-align:right;font-weight:600;'>{format_currency(float(sim_sum['p95'][-1]), cur_style)}</td></tr>
-              <tr><td style='color:{TOKENS['muted']};'>Above average (75th)</td><td style='text-align:right;font-weight:600;'>{format_currency(float(sim_sum['p75'][-1]), cur_style)}</td></tr>
               <tr><td style='color:{TOKENS['muted']};'>Typical (median)</td><td style='text-align:right;font-weight:600;'>{format_currency(float(sim_sum['p50'][-1]), cur_style)}</td></tr>
-              <tr><td style='color:{TOKENS['muted']};'>Below average (25th)</td><td style='text-align:right;font-weight:600;'>{format_currency(float(sim_sum['p25'][-1]), cur_style)}</td></tr>
               <tr><td style='color:{TOKENS['muted']};'>Poor market (5th)</td><td style='text-align:right;font-weight:600;'>{format_currency(float(sim_sum['p5'][-1]), cur_style)}</td></tr>
               <tr><td style='color:{TOKENS['muted']};'>{risk_label}</td><td style='text-align:right;font-weight:600;color:{risk_col};'>{risk_txt}</td></tr>
-              <tr><td style='color:{TOKENS['muted']};'>Median max drawdown</td><td style='text-align:right;font-weight:600;color:{TOKENS['loss']};'>{format_pct(sim_sum['max_dd_median'], 1)}</td></tr>
+              <tr><td style='color:{TOKENS['muted']};'>Median / 95% worst drawdown</td><td style='text-align:right;font-weight:600;color:{TOKENS['loss']};'>{format_pct(sim_sum['max_dd_median'], 1)} / {format_pct(sim_sum.get('max_dd_p95', sim_sum['max_dd_median']), 1)}</td></tr>
+              <tr><td style='color:{TOKENS['muted']};'>Finish below invested · 20%+ fall</td><td style='text-align:right;font-weight:600;'>{sim_sum.get('prob_loss', 0) * 100:.1f}% · {sim_sum.get('prob_dd_20', 0) * 100:.0f}%</td></tr>
             </table>
             """
             st.markdown(out_html, unsafe_allow_html=True)
 
         with st.container(border=True):
-            st.markdown("<div class='bs-panel-title'>Assumptions</div>", unsafe_allow_html=True)
+            st.markdown("<div class='bs-panel-title'>Conventions & assumptions</div>", unsafe_allow_html=True)
             model_txt = "Past monthly returns, resampled" if used_method == "bootstrap" else "Parametric multivariate normal"
             st.markdown(
                 f"<table class='bs-table' style='margin-top:4px;'>"
-                f"<tr><td style='color:{TOKENS['muted']};'>Starting value</td><td style='text-align:right;font-weight:600;'>{format_currency(v0, cur_style)}</td></tr>"
-                f"<tr><td style='color:{TOKENS['muted']};'>Monthly SIP</td><td style='text-align:right;font-weight:600;'>{format_currency(sip_amt, short=False)}</td></tr>"
-                f"<tr><td style='color:{TOKENS['muted']};'>Paths simulated</td><td style='text-align:right;font-weight:600;'>{n_paths:,}</td></tr>"
-                f"<tr><td style='color:{TOKENS['muted']};'>Return model</td><td style='text-align:right;font-weight:600;'>{model_txt}</td></tr>"
-                f"</table>",
+                f"<tr><td style='color:{TOKENS['muted']};'>Starting / SIP / Step-up</td><td style='text-align:right;font-weight:600;'>{format_currency(v0, cur_style)} · {format_currency(sip_amt, short=False)} · +{step_up * 100:.0f}%/yr</td></tr>"
+                f"<tr><td style='color:{TOKENS['muted']};'>Total contributed</td><td style='text-align:right;font-weight:600;'>{format_currency(sim_sum['invested_total'], cur_style)}</td></tr>"
+                f"<tr><td style='color:{TOKENS['muted']};'>Paths / Return model</td><td style='text-align:right;font-weight:600;'>{n_paths:,} · {model_txt}</td></tr>"
+                f"</table>"
+                f"<div style='font-size:11.5px;color:{TOKENS['muted']};margin-top:8px;'>"
+                "Timing: SIP added at start of each month (`(V_t + SIP_t) * (1 + r_t)`). Real values deflate nominal wealth by CPI annually. "
+                "Simulations project historical volatility distributions and are not guaranteed future returns.</div>",
                 unsafe_allow_html=True,
             )
             if st.button("Adjust goal in SIP planner", key="sim_to_sip", width="stretch"):

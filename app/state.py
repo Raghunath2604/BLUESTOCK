@@ -338,8 +338,11 @@ def get_cached_simulation(
     n_paths: int,
     seed: int,
     method: str,
+    step_up: float = 0.0,
+    scenario: str = "base",
+    inflation: float = 0.0,
 ) -> tuple[dict[str, Any], str, str | None]:
-    """Cached Monte Carlo path simulation and percentile/risk summary."""
+    """Cached Monte Carlo path simulation with step-up, market scenario, and inflation-adjusted odds."""
     r_mat = np.frombuffer(returns_bytes, dtype=np.float64).reshape(returns_shape)
     w_arr = np.asarray(weights_tuple, dtype=float)
     paths, used_method, warn_msg = simulate.simulate_with_fallback(
@@ -351,9 +354,50 @@ def get_cached_simulation(
         n_paths=int(n_paths),
         seed=int(seed),
         method=str(method),
+        step_up=float(step_up),
+        scenario=str(scenario),
     )
-    sim_sum = simulate.summarise(paths, goal=float(goal), v0=float(v0), sip=float(sip))
+    sim_sum = simulate.summarise(
+        paths,
+        goal=float(goal),
+        v0=float(v0),
+        sip=float(sip),
+        step_up=float(step_up),
+        inflation=float(inflation),
+    )
     return sim_sum, used_method, warn_msg
+
+
+@st.cache_data(show_spinner=False)
+def get_cached_scenario_comparison(
+    returns_bytes: bytes,
+    returns_shape: tuple[int, int],
+    weights_tuple: tuple[float, ...],
+    v0: float,
+    sip: float,
+    goal: float,
+    months: int,
+    seed: int,
+    method: str,
+    step_up: float = 0.0,
+    inflation: float = 0.0,
+) -> list[dict[str, Any]]:
+    """Cached Base / Bull / Bear / Crash scenario matrix under matched assumptions."""
+    r_mat = np.frombuffer(returns_bytes, dtype=np.float64).reshape(returns_shape)
+    w_arr = np.asarray(weights_tuple, dtype=float)
+    return simulate.simulate_scenarios(
+        r_mat,
+        w_arr,
+        v0=float(v0),
+        sip=float(sip),
+        months=int(months),
+        n_paths=2500,
+        seed=int(seed),
+        method=str(method),
+        step_up=float(step_up),
+        inflation=float(inflation),
+        goal=float(goal),
+    )
 
 
 def trigger_live_nav_refresh(db_path: str, horizon: int = 36) -> dict[str, Any]:
@@ -416,6 +460,9 @@ def init_session_state(cfg, db_path: str, version: str) -> None:
     ss.setdefault("sim_n_paths", int(cfg.simulation["n_paths"]))
     ss.setdefault("sim_seed", int(cfg.simulation["seed"]))
     ss.setdefault("sim_method", "bootstrap")
+    ss.setdefault("sim_step_up", 0.0)
+    ss.setdefault("sim_inflation", 0.06)
+    ss.setdefault("sim_scenario", "base")
     ss.setdefault("currency_style", "lakh_crore")
     ss.setdefault("direct_first", True)
     ss.setdefault("warn_short_history", True)

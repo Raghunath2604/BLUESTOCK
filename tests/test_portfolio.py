@@ -126,3 +126,45 @@ def test_risk_parity_category_caps_diversification_and_edge_guards():
     with pytest.raises(ValueError):
         optimise.optimise(mu, cov, w_min=0.50, w_max=0.20)
 
+
+def test_monte_carlo_step_up_scenarios_inflation_and_drawdowns():
+    from bluestock import sip
+
+    # 1. Exact step-up SIP accounting on zero-return matrix
+    r_zero = np.zeros((24, 2))
+    paths_zero = simulate.simulate_paths(r_zero, [0.5, 0.5], v0=100_000, sip=10_000, months=24, n_paths=10, step_up=0.10)
+    expected_term = 100_000 + 12 * 10_000 + 12 * 11_000
+    assert paths_zero[:, -1] == pytest.approx(expected_term)
+    sum_zero = simulate.summarise(paths_zero, goal=300_000, v0=100_000, sip=10_000, step_up=0.10, inflation=0.0)
+    assert sum_zero["invested_total"] == pytest.approx(expected_term)
+    assert sum_zero["max_dd_median"] == 0.0 and sum_zero["prob_loss"] == 0.0
+
+    # 2. Vectorized >2000 paths with v0=0 (must produce finite non-NaN drawdowns) + inflation deflation
+    rng = np.random.default_rng(14)
+    r_hist = rng.normal(0.01, 0.045, (60, 3))
+    w = np.array([0.4, 0.35, 0.25])
+    paths = simulate.simulate_paths(r_hist, w, v0=0.0, sip=15_000, months=60, n_paths=2500, seed=7, step_up=0.05)
+    s_infl = simulate.summarise(paths, goal=1_400_000, v0=0.0, sip=15_000, step_up=0.05, inflation=0.06)
+    assert np.isfinite(s_infl["max_dd_median"]) and np.isfinite(s_infl["max_dd_p95"])
+    assert s_infl["max_dd_p95"] <= s_infl["max_dd_median"] <= 0.0
+    assert s_infl["real_terminal_median"] == pytest.approx(s_infl["terminal_median"] / (1.06**5), rel=1e-6)
+    assert s_infl["prob_real_goal"] <= s_infl["prob_goal"] + 1e-12
+    assert 0.0 <= s_infl["prob_loss"] <= 1.0 and 0.0 <= s_infl["prob_dd_20"] <= 1.0
+
+    # 3. Scenario matrix ordering (Bull >= Base >= Bear) + Crash sequence risk + invalid scenario guard
+    scen_list = simulate.simulate_scenarios(r_hist, w, v0=100_000, sip=10_000, months=60, n_paths=1000, seed=7, inflation=0.06, goal=1_000_000)
+    scen_map = {r["scenario"]: r for r in scen_list}
+    assert scen_map["bull"]["median"] >= scen_map["base"]["median"] >= scen_map["bear"]["median"]
+    assert scen_map["crash"]["max_dd_p95"] <= scen_map["base"]["max_dd_p95"]
+    with pytest.raises(ValueError, match="Unknown scenario"):
+        simulate.simulate_paths(r_hist, w, v0=100_000, sip=10_000, months=12, n_paths=10, scenario="hyper")
+
+    # 4. SIP closed-form edge cases (0% return, inflation target, schedule breakdown)
+    assert sip.future_value(10_000, 0.0, years=3, step_up=0.0, v0=50_000) == pytest.approx(50_000 + 36 * 10_000)
+    req_real = sip.required_sip(1_000_000, 0.12, years=10, step_up=0.0, v0=0.0, inflation=0.06, goal_in_today_money=True)
+    req_nom = sip.required_sip(1_000_000 * (1.06**10), 0.12, years=10, step_up=0.0, v0=0.0)
+    assert req_real == pytest.approx(req_nom, rel=1e-6)
+    sched = sip.sip_yearly_schedule(10_000, 0.12, years=5, step_up=0.05, v0=50_000, inflation=0.06)
+    assert len(sched) == 5 and (sched["real_value"] < sched["nominal_value"]).all()
+
+
