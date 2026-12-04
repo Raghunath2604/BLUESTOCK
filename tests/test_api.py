@@ -218,4 +218,64 @@ def test_vercel_serverless_api_end_to_end():
         "/api/ai/ask",
         payload={"question": "Is the model overfitting?", "horizon": 36},
     )
-    assert st_ai == 200 and ai_body["intent"] == "model_audit"
+    assert st_ai == 200 and ai_body["intent"] == "model_audit" and ai_body["ai_engine"] == "bluestock-quant"
+
+
+def test_copilot_optional_gemini_synthesis(monkeypatch):
+    import io
+    import urllib.request
+
+    from bluestock import copilot
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    res_det = copilot.answer_question(
+        question="Calculate monthly SIP for 1 Cr in 12 years",
+        horizon=36,
+        overview={"dq": {}, "models": {}, "benchmarks": [], "macro_sip": []},
+        funds=[],
+    )
+    assert res_det["ai_engine"] == "bluestock-quant"
+    assert res_det["intent"] == "sip_plan"
+
+    class _FakeResp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    fake_payload = json.dumps(
+        {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [
+                            {
+                                "text": json.dumps(
+                                    {
+                                        "headline": "Gemini Synthesized SIP Plan",
+                                        "summary": "Under verified Bluestock SIP assumptions, starting early with step-up reduces initial pressure.",
+                                        "bullets": ["Verified step-up schedules smooth monthly cashflows."],
+                                        "follow_ups": ["Check Crash stress"],
+                                    }
+                                )
+                            }
+                        ]
+                    }
+                }
+            ]
+        }
+    ).encode("utf-8")
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test-placeholder-only")
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **kw: _FakeResp(fake_payload))
+
+    res_gem = copilot.answer_question(
+        question="Calculate monthly SIP for 1 Cr in 12 years",
+        horizon=36,
+        overview={"dq": {}, "models": {}, "benchmarks": [], "macro_sip": []},
+        funds=[],
+    )
+    assert res_gem["ai_engine"] == "gemini-2.5-flash"
+    assert res_gem["headline"] == "Gemini Synthesized SIP Plan"
+    assert res_gem["key_metrics"] == res_det["key_metrics"]

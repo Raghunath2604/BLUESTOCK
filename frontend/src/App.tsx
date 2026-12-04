@@ -340,6 +340,7 @@ export function App() {
           open={aiOpen}
           onClose={() => setAiOpen(false)}
           onOpen={() => setAiOpen(true)}
+          onClear={() => setAiTurns([])}
           turns={aiTurns}
           thinking={aiThinking}
           onSend={handleAskAi}

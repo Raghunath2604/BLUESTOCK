@@ -187,7 +187,7 @@ export function ExplainableBentoSection({
                 survivorship checks before entering model inference.
               </p>
 
-              <div className="bs-metric-grid-4" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
+              <div className="bs-metric-grid-3">
                 {[
                   { label: "Active Funds", val: dq ? `${dq.active_funds}/${dq.total_funds}` : "—" },
                   { label: "NAV Freshness", val: dq ? `${dq.fresh_pct.toFixed(1)}%` : "—" },

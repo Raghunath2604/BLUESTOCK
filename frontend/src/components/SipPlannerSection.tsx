@@ -82,6 +82,8 @@ export function SipPlannerSection() {
                 </strong>
               </div>
               <input
+                id="sip-goal-range"
+                aria-label="Target Corpus in Rupees"
                 type="range"
                 min={1000000}
                 max={30000000}
@@ -98,6 +100,8 @@ export function SipPlannerSection() {
                 <strong className="font-mono-num">{years} yrs</strong>
               </div>
               <input
+                id="sip-years-range"
+                aria-label="Horizon in Years"
                 type="range"
                 min={3}
                 max={25}
@@ -114,6 +118,8 @@ export function SipPlannerSection() {
                 <strong className="font-mono-num">{(annualReturn * 100).toFixed(1)}%</strong>
               </div>
               <input
+                id="sip-return-range"
+                aria-label="Expected Return Percent Per Annum"
                 type="range"
                 min={0.07}
                 max={0.16}
@@ -126,10 +132,11 @@ export function SipPlannerSection() {
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
               <div>
-                <label style={{ display: "block", fontSize: 12, color: "var(--muted)", marginBottom: 4 }}>
+                <label htmlFor="sip-stepup-select" style={{ display: "block", fontSize: 12, color: "var(--muted)", marginBottom: 4 }}>
                   Annual Step-Up
                 </label>
                 <select
+                  id="sip-stepup-select"
                   value={stepUp}
                   onChange={(e) => setStepUp(Number(e.target.value))}
                   className="bs-input"
@@ -142,10 +149,11 @@ export function SipPlannerSection() {
                 </select>
               </div>
               <div>
-                <label style={{ display: "block", fontSize: 12, color: "var(--muted)", marginBottom: 4 }}>
+                <label htmlFor="sip-inflation-select" style={{ display: "block", fontSize: 12, color: "var(--muted)", marginBottom: 4 }}>
                   CPI Inflation
                 </label>
                 <select
+                  id="sip-inflation-select"
                   value={inflation}
                   onChange={(e) => setInflation(Number(e.target.value))}
                   className="bs-input"
@@ -181,7 +189,7 @@ export function SipPlannerSection() {
 
           {/* Right: Live Computed Schedule */}
           <div className="bs-card" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12 }}>
+            <div className="bs-metric-grid-3">
               <div className="bs-mini-metric" style={{ background: "#f2f6ff", borderColor: "#c5d6fb" }}>
                 <div style={{ fontSize: 11.5, color: "var(--cobalt)", fontWeight: 600 }}>
                   Starting Step-Up SIP
@@ -217,12 +225,12 @@ export function SipPlannerSection() {
                 }}
               >
                 <span style={{ fontWeight: 700 }}>Year-by-Year Principal vs Compounded Gains</span>
-                <div style={{ display: "flex", gap: 14, fontSize: 11.5, color: "var(--muted)" }}>
-                  <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                    <span style={{ width: 9, height: 9, borderRadius: 2, background: "#2147b8" }} /> Invested
+                <div style={{ display: "flex", gap: 12, flexWrap: "wrap", fontSize: 11.5, color: "var(--muted)", flexShrink: 0 }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap" }}>
+                    <span style={{ width: 9, height: 9, borderRadius: 2, background: "#2147b8", flexShrink: 0 }} /> Invested
                   </span>
-                  <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                    <span style={{ width: 9, height: 9, borderRadius: 2, background: "#0d826f" }} /> Market Gains
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap" }}>
+                    <span style={{ width: 9, height: 9, borderRadius: 2, background: "#0d826f", flexShrink: 0 }} /> Market Gains
                   </span>
                 </div>
               </div>

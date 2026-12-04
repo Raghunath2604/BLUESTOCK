@@ -299,6 +299,7 @@ export interface AiMetricPill {
 
 export interface AiAnswerResponse {
   intent: string;
+  ai_engine?: string;
   headline: string;
   summary: string;
   key_metrics: AiMetricPill[];

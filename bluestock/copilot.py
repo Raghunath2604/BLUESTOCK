@@ -7,9 +7,95 @@ and closed-form SIP compounding math, separating Facts, Signals, and Assumptions
 
 from __future__ import annotations
 
+import json
 import math
+import os
 import re
+import urllib.error
+import urllib.request
+from pathlib import Path
 from typing import Any
+
+
+def _get_gemini_api_key() -> str:
+    """Resolve optional server-side GEMINI_API_KEY from env or local untracked .env file."""
+    key = os.getenv("GEMINI_API_KEY", "").strip()
+    if key:
+        return key
+    env_file = Path(__file__).resolve().parent.parent / ".env"
+    if env_file.is_file():
+        try:
+            for line in env_file.read_text(encoding="utf-8").splitlines():
+                s = line.strip()
+                if s and not s.startswith("#") and s.startswith("GEMINI_API_KEY="):
+                    return s.split("=", 1)[1].strip().strip('"').strip("'")
+        except OSError:
+            return ""
+    return ""
+
+
+def _synthesize_with_gemini(question: str, verified: dict[str, Any], api_key: str) -> dict[str, Any]:
+    """Optionally refine summary/bullets with Gemini 2.5 Flash constrained strictly to verified metrics."""
+    model = os.getenv("BLUESTOCK_GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    compact_ctx = {
+        "intent": verified.get("intent"),
+        "headline": verified.get("headline"),
+        "summary": verified.get("summary"),
+        "key_metrics": verified.get("key_metrics"),
+        "bullets": verified.get("bullets"),
+        "disclaimer": verified.get("disclaimer"),
+    }
+    sys_prompt = (
+        "You are Bluestock AI, a SEBI-mindful quantitative mutual fund research assistant. "
+        "Respond strictly using numbers present in VERIFIED_CONTEXT; never invent numbers, returns, rankings, or guarantees. "
+        "Keep Historical Facts separate from Model Signals and Scenario Assumptions. "
+        "Return a compact JSON object with keys: headline (string), summary (2-3 crisp sentences), "
+        "bullets (2-4 concise actionable strings), and follow_ups (2 short user follow-up questions)."
+    )
+    body = json.dumps(
+        {
+            "systemInstruction": {"parts": [{"text": sys_prompt}]},
+            "contents": [
+                {
+                    "role": "user",
+                    "parts": [
+                        {
+                            "text": f"USER_QUESTION: {question}\n\nVERIFIED_CONTEXT:\n{json.dumps(compact_ctx, ensure_ascii=False)}"
+                        }
+                    ],
+                }
+            ],
+            "generationConfig": {
+                "temperature": 0.2,
+                "maxOutputTokens": 450,
+                "responseMimeType": "application/json",
+            },
+        }
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=4.5) as resp:
+            raw = json.loads(resp.read().decode("utf-8"))
+        text = raw["candidates"][0]["content"]["parts"][0]["text"]
+        parsed = json.loads(text)
+        if not isinstance(parsed, dict) or not parsed.get("summary"):
+            return {**verified, "ai_engine": "bluestock-quant"}
+        return {
+            **verified,
+            "ai_engine": model,
+            "headline": str(parsed.get("headline") or verified["headline"]),
+            "summary": str(parsed["summary"]),
+            "bullets": [str(b) for b in (parsed.get("bullets") or verified["bullets"])][:4],
+            "follow_ups": [str(f) for f in (parsed.get("follow_ups") or verified["follow_ups"])][:3],
+        }
+    except (urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError, TypeError):
+        return {**verified, "ai_engine": "bluestock-quant"}
 
 
 def _fmt_pct(val: float | None, decimals: int = 1, signed: bool = False) -> str:
@@ -109,7 +195,33 @@ def answer_question(
     selected_detail: dict[str, Any] | None = None,
     portfolio_result: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Generate a structured, strictly factual analytics response from live Bluestock state."""
+    """Generate a structured, strictly factual analytics response (optionally enhanced via GEMINI_API_KEY)."""
+    verified = _deterministic_answer(
+        question=question,
+        horizon=horizon,
+        overview=overview,
+        funds=funds,
+        selected_fund=selected_fund,
+        selected_detail=selected_detail,
+        portfolio_result=portfolio_result,
+    )
+    api_key = _get_gemini_api_key()
+    if api_key:
+        return _synthesize_with_gemini(question=question, verified=verified, api_key=api_key)
+    return {**verified, "ai_engine": "bluestock-quant"}
+
+
+def _deterministic_answer(
+    *,
+    question: str,
+    horizon: int,
+    overview: dict[str, Any],
+    funds: list[dict[str, Any]],
+    selected_fund: dict[str, Any] | None = None,
+    selected_detail: dict[str, Any] | None = None,
+    portfolio_result: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Compute exact grounded answer directly from Bluestock quantitative metrics."""
     q = (question or "").strip()
     ql = q.lower()
     dq = overview.get("dq") or {}

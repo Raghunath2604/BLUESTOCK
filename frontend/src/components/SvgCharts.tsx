@@ -461,11 +461,13 @@ export function SipStackedBarSvg({ schedule }: SipScheduleBarProps) {
   }
   const maxNom = Math.max(...schedule.map((s) => s.nominal_value), 1);
 
+  const compact = schedule.length > 14;
   return (
-    <div style={{ display: "flex", alignItems: "flex-end", gap: 6, height: 180, paddingTop: 14 }}>
+    <div style={{ display: "flex", alignItems: "flex-end", gap: compact ? 3 : 6, height: 180, paddingTop: 14 }}>
       {schedule.map((s) => {
         const invH = (s.invested / maxNom) * 100;
         const earnH = Math.max(s.earnings, 0) / maxNom * 100;
+        const showLabel = !compact || s.year === 1 || s.year === schedule.length || (s.year % 4 === 0 && s.year <= schedule.length - 3);
         return (
           <div
             key={s.year}
@@ -477,6 +479,7 @@ export function SipStackedBarSvg({ schedule }: SipScheduleBarProps) {
               justifyContent: "flex-end",
               alignItems: "center",
               gap: 4,
+              minWidth: 0,
             }}
             title={`Year ${s.year}: Invested ${formatInr(s.invested)}, Corpus ${formatInr(s.nominal_value)} (Real ${formatInr(s.real_value)})`}
           >
@@ -503,8 +506,17 @@ export function SipStackedBarSvg({ schedule }: SipScheduleBarProps) {
                 }}
               />
             </div>
-            <span className="font-mono-num" style={{ fontSize: 10, color: "var(--muted)" }}>
-              Y{s.year}
+            <span
+              className="font-mono-num"
+              style={{
+                fontSize: compact ? 9 : 10,
+                color: "var(--muted)",
+                height: 12,
+                lineHeight: "12px",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {showLabel ? `Y${s.year}` : ""}
             </span>
           </div>
         );

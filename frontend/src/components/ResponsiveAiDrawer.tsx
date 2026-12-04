@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Bot, Send, ShieldCheck, Sparkles, X } from "lucide-react";
+import { Bot, RotateCcw, Send, ShieldCheck, Sparkles, X } from "lucide-react";
 import { shortenSchemeName } from "../api";
 import type { AiAnswerResponse, FundSummary } from "../types";
 
@@ -15,6 +15,7 @@ interface ResponsiveAiDrawerProps {
   open: boolean;
   onClose: () => void;
   onOpen: () => void;
+  onClear: () => void;
   turns: ChatTurn[];
   thinking: boolean;
   onSend: (question: string) => void;
@@ -26,6 +27,7 @@ export function ResponsiveAiDrawer({
   open,
   onClose,
   onOpen,
+  onClear,
   turns,
   thinking,
   onSend,
@@ -40,6 +42,12 @@ export function ResponsiveAiDrawer({
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [turns, open, thinking]);
+
+  const lastEngine = [...turns].reverse().find((t) => t.answer?.ai_engine)?.answer?.ai_engine;
+  const engineLabel =
+    lastEngine && lastEngine !== "bluestock-quant"
+      ? `${lastEngine} · Verified`
+      : `Bluestock Quant · ${horizon}m lens`;
 
   const starterChips = [
     selectedFund
@@ -118,29 +126,54 @@ export function ResponsiveAiDrawer({
                     </div>
                     <div style={{ fontSize: 11.5, color: "var(--muted)", display: "flex", alignItems: "center", gap: 5 }}>
                       <ShieldCheck size={12} color="#0d826f" />
-                      <span>Grounded in SQLite telemetry · {horizon}m lens</span>
+                      <span>{engineLabel}</span>
                     </div>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label="Close AI Analyst"
-                  style={{
-                    width: 34,
-                    height: 34,
-                    borderRadius: 999,
-                    border: "1px solid var(--rule)",
-                    background: "#ffffff",
-                    color: "var(--ink)",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    cursor: "pointer",
-                  }}
-                >
-                  <X size={16} />
-                </button>
+                <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  {turns.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={onClear}
+                      aria-label="Clear conversation"
+                      style={{
+                        height: 34,
+                        padding: "0 10px",
+                        borderRadius: 999,
+                        border: "1px solid var(--rule)",
+                        background: "#ffffff",
+                        color: "var(--muted)",
+                        fontSize: 11.5,
+                        fontWeight: 600,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <RotateCcw size={12} /> Clear
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="Close AI Analyst"
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: 999,
+                      border: "1px solid var(--rule)",
+                      background: "#ffffff",
+                      color: "var(--ink)",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
               </div>
 
               {/* Quick Context Prompts */}

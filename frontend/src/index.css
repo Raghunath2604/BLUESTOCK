@@ -281,7 +281,7 @@ body {
   -webkit-overflow-scrolling: touch;
 }
 
-@media (max-width: 920px) {
+@media (max-width: 1080px) {
   .bs-nav-links {
     display: none;
   }
