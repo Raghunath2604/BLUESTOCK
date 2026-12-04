@@ -19,9 +19,10 @@ from typing import Any
 
 def _get_gemini_api_key() -> str:
     """Resolve optional server-side GEMINI_API_KEY from env or local untracked .env file."""
-    key = os.getenv("GEMINI_API_KEY", "").strip()
-    if key:
-        return key
+    if "GEMINI_API_KEY" in os.environ:
+        return os.environ["GEMINI_API_KEY"].strip()
+    if os.getenv("PYTEST_CURRENT_TEST"):
+        return ""
     env_file = Path(__file__).resolve().parent.parent / ".env"
     if env_file.is_file():
         try:
