@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -107,9 +106,7 @@ def run_nightly_refresh(
     try:
         if fetch_live or not source_path.exists():
             source_path.parent.mkdir(parents=True, exist_ok=True)
-            req = urllib.request.Request(AMFI_NAV_URL, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                source_path.write_bytes(resp.read())
+            source_path.write_bytes(ingest.http_get_bytes(AMFI_NAV_URL, timeout=30, retries=3))
 
         raw_df = ingest.read_amfi(source_path)
         master_codes = {r[0] for r in con.execute("SELECT scheme_code FROM funds").fetchall()}

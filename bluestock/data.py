@@ -9,6 +9,8 @@ from typing import Any
 
 import pandas as pd
 
+from . import db
+
 
 def nav_wide(con: sqlite3.Connection, fund_ids: Iterable[int] | None = None) -> pd.DataFrame:
     """Daily NAV as a dates x fund_id matrix, forward-filled over market holidays."""
@@ -289,3 +291,96 @@ def load_macro_sip_inflows(con: sqlite3.Connection) -> pd.DataFrame:
         """,
         con,
     )
+
+
+def load_data_quality_report(con: sqlite3.Connection, stale_days: int = 5) -> dict[str, Any]:
+    """Compute automated completeness, freshness, foreign-key integrity, and scheme anomaly audit."""
+    max_nav_date = con.execute("SELECT MAX(nav_date) FROM nav_history").fetchone()[0]
+    summary_df = pd.read_sql(
+        """
+        SELECT f.fund_id, f.scheme_code, f.scheme_name, f.amc, f.category, f.plan,
+               f.launch_date, f.expense_ratio, f.aum_cr, f.benchmark,
+               COALESCE(f.is_active, 1) AS is_active,
+               COALESCE(f.hold_out, 0) AS hold_out,
+               MAX(n.nav_date) AS last_nav_date,
+               COUNT(n.nav_date) AS nav_rows
+        FROM funds f
+        LEFT JOIN nav_history n USING (fund_id)
+        GROUP BY f.fund_id
+        ORDER BY f.scheme_name
+        """,
+        con,
+    )
+    meta_cols = ("category", "amc", "plan", "launch_date", "expense_ratio", "aum_cr", "benchmark")
+    total_funds = len(summary_df)
+    fk_violations = len(db.check_integrity(con))
+    rejects_total = int(con.execute("SELECT COUNT(*) FROM rejects").fetchone()[0])
+    flags_total = int(con.execute("SELECT COUNT(*) FROM quality_flags").fetchone()[0])
+
+    if total_funds == 0:
+        return {
+            "total_funds": 0,
+            "active_funds": 0,
+            "held_out_funds": 0,
+            "stale_funds": 0,
+            "fresh_pct": 100.0,
+            "metadata_completeness_pct": 100.0,
+            "field_completeness": {c: 100.0 for c in meta_cols},
+            "rejects_total": rejects_total,
+            "flags_total": flags_total,
+            "fk_violations": fk_violations,
+            "issues_df": pd.DataFrame(
+                columns=["scheme_code", "scheme_name", "category", "last_nav_date", "nav_rows", "lag_days", "hold_out", "missing_fields"]
+            ),
+        }
+
+    field_comp: dict[str, float] = {}
+    missing_masks: dict[str, pd.Series] = {}
+    for col in meta_cols:
+        s = summary_df[col]
+        valid = s.notna() if s.dtype.kind in "fiu" else (s.notna() & (s.astype(str).str.strip() != ""))
+        field_comp[col] = round(float(valid.mean()) * 100.0, 1)
+        missing_masks[col] = ~valid
+
+    summary_df["missing_fields"] = [
+        ", ".join(c for c in meta_cols if bool(missing_masks[c].iloc[i]))
+        for i in range(total_funds)
+    ]
+
+    active_mask = summary_df["is_active"] == 1
+    active_funds = int(active_mask.sum())
+    held_out_funds = int((summary_df["hold_out"] == 1).sum())
+
+    if max_nav_date:
+        ref_dt = pd.Timestamp(max_nav_date)
+        last_dt = pd.to_datetime(summary_df["last_nav_date"], errors="coerce")
+        summary_df["lag_days"] = (ref_dt - last_dt).dt.days
+    else:
+        summary_df["lag_days"] = pd.NA
+
+    stale_mask = active_mask & ((summary_df["nav_rows"] == 0) | (summary_df["lag_days"].fillna(9999) > stale_days))
+    stale_funds = int(stale_mask.sum())
+    fresh_pct = round(100.0 * max(active_funds - stale_funds, 0) / active_funds, 1) if active_funds > 0 else 100.0
+
+    anomaly_mask = stale_mask | (summary_df["hold_out"] == 1) | (summary_df["missing_fields"] != "")
+    issues_df = (
+        summary_df.loc[
+            anomaly_mask,
+            ["scheme_code", "scheme_name", "category", "last_nav_date", "nav_rows", "lag_days", "hold_out", "missing_fields"],
+        ]
+        .sort_values(["lag_days", "nav_rows"], ascending=[False, True], na_position="first")
+        .reset_index(drop=True)
+    )
+    return {
+        "total_funds": total_funds,
+        "active_funds": active_funds,
+        "held_out_funds": held_out_funds,
+        "stale_funds": stale_funds,
+        "fresh_pct": fresh_pct,
+        "metadata_completeness_pct": round(sum(field_comp.values()) / len(field_comp), 1),
+        "field_completeness": field_comp,
+        "rejects_total": rejects_total,
+        "flags_total": flags_total,
+        "fk_violations": fk_violations,
+        "issues_df": issues_df,
+    }

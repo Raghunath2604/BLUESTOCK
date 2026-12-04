@@ -1,6 +1,10 @@
-import pandas as pd
+import io
+import urllib.error
 
-from bluestock import db, ingest
+import pandas as pd
+import pytest
+
+from bluestock import data, db, ingest
 
 
 def _seed_master(con, code="1001", name="Test Fund", category="Flexi cap"):
@@ -193,4 +197,80 @@ def test_parse_amfi_macro_sip_html_extracts_fy_and_accounts():
     assert float(oct26["new_sip_accounts_lakh"]) == 50.68
     assert abs(float(oct26["sip_aum_lakh_crore"]) - 17.6822) < 1e-4
     assert abs(float(oct26["yoy_growth_pct"]) - 8.91) < 1e-2
+
+
+def test_http_retry_empty_upload_guards_and_data_quality_report(monkeypatch):
+    # 1. HTTP helper retries transient 503 and returns payload; fails fast on 404
+    calls = {"n": 0}
+
+    class _FakeResp:
+        def __init__(self, body: bytes):
+            self._body = body
+
+        def read(self) -> bytes:
+            return self._body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def _fake_urlopen(req, timeout=20):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise urllib.error.HTTPError(req.full_url, 503, "Service Unavailable", {}, io.BytesIO(b""))
+        if "missing" in req.full_url:
+            raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, io.BytesIO(b""))
+        return _FakeResp(b"OK_PAYLOAD")
+
+    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen)
+    assert ingest.http_get_bytes("https://example.com/ok", retries=3, backoff=0.0) == b"OK_PAYLOAD"
+    assert calls["n"] == 2
+    calls["n"] = 0
+    with pytest.raises(urllib.error.HTTPError):
+        ingest.http_get_bytes("https://example.com/missing", retries=3, backoff=0.0)
+    assert calls["n"] == 2  # failed once on simulated 503 then failed fast on 404 without third attempt
+
+    # 2. Empty CSV uploads raise clear ValueError; blank scheme_code never becomes 'nan'
+    with pytest.raises(ValueError, match="empty"):
+        ingest.read_sip_bytes(b"   ")
+    with pytest.raises(ValueError, match="empty"):
+        ingest.read_nav_bytes(b"")
+
+    con = db.connect(":memory:")
+    try:
+        db.init_db(con)
+        ingest.load_fund_master(
+            con,
+            pd.DataFrame(
+                [
+                    {"scheme_code": "101", "scheme_name": "Fresh Fund", "amc": "AMC", "category": "Flexi cap", "plan": "Direct", "launch_date": "2018-01-01", "expense_ratio": 0.5, "aum_cr": 1000.0, "benchmark": "NIFTY 500"},
+                    {"scheme_code": "102", "scheme_name": "Stale & Incomplete", "amc": "AMC", "category": None, "plan": "Direct", "launch_date": "2018-01-01", "expense_ratio": None, "aum_cr": 500.0, "benchmark": "NIFTY 500"},
+                ]
+            ),
+        )
+        res = ingest.load_nav(
+            con,
+            pd.DataFrame(
+                [
+                    {"scheme_code": "101", "scheme_name": "Fresh Fund", "nav": 105.0, "nav_date": pd.Timestamp("2026-12-01")},
+                    {"scheme_code": "102", "scheme_name": "Stale & Incomplete", "nav": 99.0, "nav_date": pd.Timestamp("2026-11-10")},
+                    {"scheme_code": None, "scheme_name": "Bad", "nav": 10.0, "nav_date": pd.Timestamp("2026-12-01")},
+                ]
+            ),
+            source="dq_test",
+            today="2026-12-05",
+            require_master=True,
+        )
+        assert res["added"] == 2 and res["rejected"] == 1
+        dq = data.load_data_quality_report(con, stale_days=5)
+        assert dq["total_funds"] == 2
+        assert dq["stale_funds"] == 1
+        assert dq["held_out_funds"] == 1
+        assert dq["fk_violations"] == 0
+        assert dq["fresh_pct"] == 50.0
+        assert "expense_ratio" in dq["issues_df"].iloc[0]["missing_fields"]
+    finally:
+        con.close()
 

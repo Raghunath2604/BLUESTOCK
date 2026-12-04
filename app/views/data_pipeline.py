@@ -85,6 +85,35 @@ def render(cfg, status: dict) -> None:
             stbl.append("</tbody></table>")
             st.markdown("".join(stbl), unsafe_allow_html=True)
 
+        dq = state.get_data_quality_report(cfg.db_path, state.get_data_version(cfg.db_path))
+        with st.container(border=True):
+            dq_l, dq_r = st.columns([2, 1])
+            with dq_l:
+                st.markdown("<div class='bs-panel-title'>Automated data quality report</div>", unsafe_allow_html=True)
+            with dq_r:
+                fk_chip = chip_html("FK healthy" if dq["fk_violations"] == 0 else f"{dq['fk_violations']} FK errors", "gain" if dq["fk_violations"] == 0 else "loss")
+                st.markdown(f"<div style='text-align:right;'>{fk_chip}</div>", unsafe_allow_html=True)
+            dk1, dk2, dk3, dk4 = st.columns(4)
+            with dk1:
+                st.markdown(f"<div class='bs-kpi-label'>Metadata fill</div><div class='bs-kpi-value' style='font-size:22px;'>{dq['metadata_completeness_pct']:.1f}%</div>", unsafe_allow_html=True)
+            with dk2:
+                st.markdown(f"<div class='bs-kpi-label'>Fresh active (&le;5d)</div><div class='bs-kpi-value' style='font-size:22px;color:{TOKENS['gain']};'>{dq['fresh_pct']:.1f}%</div>", unsafe_allow_html=True)
+            with dk3:
+                st.markdown(f"<div class='bs-kpi-label'>Stale / held out</div><div class='bs-kpi-value' style='font-size:22px;'>{dq['stale_funds']} · {dq['held_out_funds']}</div>", unsafe_allow_html=True)
+            with dk4:
+                st.markdown(f"<div class='bs-kpi-label'>Audit rejects / flags</div><div class='bs-kpi-value' style='font-size:22px;'>{dq['rejects_total']} · {dq['flags_total']}</div>", unsafe_allow_html=True)
+            issues_df = dq["issues_df"]
+            if not issues_df.empty:
+                st.download_button(
+                    "Download scheme anomaly report CSV",
+                    data=issues_df.to_csv(index=False).encode("utf-8"),
+                    file_name="bluestock_dq_anomalies.csv",
+                    mime="text/csv",
+                    key="dp_dl_dq",
+                )
+                with st.expander(f"Inspect {len(issues_df)} scheme freshness / metadata notes"):
+                    st.dataframe(issues_df.head(25), hide_index=True, width="stretch")
+
         if not flags.empty or not rejects.empty:
             with st.expander("Inspect or export quarantined rejects and quality flags"):
                 exp_l, exp_r = st.columns(2)

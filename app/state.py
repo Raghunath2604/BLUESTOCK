@@ -109,6 +109,11 @@ def get_macro_sip_df(db_path: str, version: str) -> pd.DataFrame:
 
 
 @st.cache_data(show_spinner=False)
+def get_data_quality_report(db_path: str, version: str) -> dict[str, Any]:
+    return _with_db(db_path, data.load_data_quality_report)
+
+
+@st.cache_data(show_spinner=False)
 def get_saved_portfolios(db_path: str, version: str) -> pd.DataFrame:
     return _with_db(db_path, optimise.list_portfolios)
 

@@ -38,6 +38,44 @@ _CAT_RE = re.compile(r"^(?:Open|Close|Interval)\s+Ended\s+Schemes?\((.+)\)$", re
 _logger = get_logger("bluestock.ingest")
 
 
+def http_get_bytes(
+    url: str,
+    timeout: int = 20,
+    retries: int = 3,
+    backoff: float = 0.8,
+    headers: dict[str, str] | None = None,
+) -> bytes:
+    """Fetch URL payload with exponential backoff for transient 429/5xx or network errors."""
+    req_headers = {"User-Agent": "Mozilla/5.0"}
+    if headers:
+        req_headers.update(headers)
+    last_exc: Exception | None = None
+    for attempt in range(max(1, int(retries))):
+        try:
+            req = urllib.request.Request(url, headers=req_headers)
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                payload = resp.read()
+            if not payload:
+                raise ValueError(f"Empty response payload from {url}")
+            return payload
+        except urllib.error.HTTPError as exc:
+            last_exc = exc
+            if exc.code not in (408, 429, 500, 502, 503, 504) or attempt + 1 >= retries:
+                raise
+        except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+            last_exc = exc
+            if attempt + 1 >= retries:
+                raise
+        time.sleep(backoff * (2**attempt))
+    raise RuntimeError(f"HTTP fetch failed for {url}") from last_exc
+
+
+def _clean_scheme_codes(series: pd.Series) -> pd.Series:
+    """Normalise scheme codes while preserving missing/blank entries as empty strings."""
+    cleaned = series.where(series.notna(), "").astype(str).str.strip()
+    return cleaned.mask(cleaned.str.lower().isin({"", "nan", "none", "null"}), "")
+
+
 def _parse_dates(series: pd.Series) -> pd.Series:
     """Parse dates supporting dd-Mon-yyyy (AMFI) and ISO YYYY-MM-DD."""
     s = series.astype(str).str.strip()
@@ -115,24 +153,35 @@ def _normalize_sip_df(df: pd.DataFrame) -> pd.DataFrame:
     missing = sorted(required - set(work.columns))
     if missing:
         raise ValueError(f"SIP CSV missing required columns: {', '.join(missing)}")
-    work["scheme_code"] = work["scheme_code"].astype(str).str.strip()
+    work["scheme_code"] = _clean_scheme_codes(work["scheme_code"])
     work["sip_date"] = _parse_dates(work["sip_date"])
     work["amount"] = pd.to_numeric(work["amount"], errors="coerce")
     work["nav_at_buy"] = pd.to_numeric(work["nav_at_buy"], errors="coerce")
     work["units"] = pd.to_numeric(work["units"], errors="coerce")
-    return work.dropna(subset=["scheme_code", "sip_date"]).reset_index(drop=True)
+    return work[(work["scheme_code"] != "") & work["sip_date"].notna()].reset_index(drop=True)
 
 
 def read_sip(path: str | Path) -> pd.DataFrame:
     """Read a SIP transaction CSV file into canonical column names."""
-    return _normalize_sip_df(pd.read_csv(path, dtype=str))
+    p = Path(path)
+    if not p.exists() or p.stat().st_size == 0:
+        raise ValueError(f"SIP CSV file is empty or missing: {p}")
+    try:
+        df = pd.read_csv(p, dtype=str)
+    except pd.errors.EmptyDataError as exc:
+        raise ValueError(f"SIP CSV file contains no rows: {p}") from exc
+    return _normalize_sip_df(df)
 
 
 def read_sip_bytes(raw_bytes: bytes) -> pd.DataFrame:
     """Read raw CSV bytes into canonical SIP transaction column names."""
-    import io
-
-    return _normalize_sip_df(pd.read_csv(io.BytesIO(raw_bytes), dtype=str))
+    if not raw_bytes or not raw_bytes.strip():
+        raise ValueError("Uploaded SIP CSV file is empty.")
+    try:
+        df = pd.read_csv(io.BytesIO(raw_bytes), dtype=str)
+    except pd.errors.EmptyDataError as exc:
+        raise ValueError("Uploaded SIP CSV file contains no valid rows.") from exc
+    return _normalize_sip_df(df)
 
 
 def validate(
@@ -145,7 +194,7 @@ def validate(
         return df.copy(), pd.DataFrame(columns=list(df.columns) + ["rule"])
 
     work = df.copy()
-    work["scheme_code"] = work["scheme_code"].astype(str).str.strip()
+    work["scheme_code"] = _clean_scheme_codes(work["scheme_code"])
     today_ts = pd.Timestamp(today or dt.date.today())
     bad = pd.Series(False, index=work.index)
     rejects = []
@@ -156,7 +205,9 @@ def validate(
         ("Q3", work.duplicated(["scheme_code", "nav_date"], keep="first")),
     ]
     if master_codes is not None:
-        checks.append(("Q8", ~work["scheme_code"].isin(master_codes)))
+        checks.append(("Q8", (work["scheme_code"] == "") | ~work["scheme_code"].isin(master_codes)))
+    else:
+        checks.append(("Q8", work["scheme_code"] == ""))
 
     for rule, mask in checks:
         new = mask & ~bad
@@ -777,13 +828,11 @@ BENCHMARK_SYMBOLS = {
 def fetch_yahoo_benchmarks(range_period: str = "15y", timeout: int = 20) -> pd.DataFrame:
     """Download daily Indian benchmark closes from Yahoo Finance chart API."""
     frames = []
-    headers = {"User-Agent": "Mozilla/5.0"}
     for name, sym in BENCHMARK_SYMBOLS.items():
         url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?range={range_period}&interval=1d"
         try:
-            req = urllib.request.Request(url, headers=headers)
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                data = json.loads(resp.read().decode("utf-8"))["chart"]["result"][0]
+            payload = http_get_bytes(url, timeout=timeout, retries=3)
+            data = json.loads(payload.decode("utf-8"))["chart"]["result"][0]
             ts = data["timestamp"]
             closes = data["indicators"]["quote"][0]["close"]
             sub = pd.DataFrame(
@@ -804,6 +853,8 @@ def fetch_yahoo_benchmarks(range_period: str = "15y", timeout: int = 20) -> pd.D
 
 def read_nav_bytes(raw_bytes: bytes, filename: str = "upload.csv") -> pd.DataFrame:
     """Parse uploaded AMFI semicolon TXT or standard NAV CSV bytes into canonical NAV schema."""
+    if not raw_bytes or not raw_bytes.strip():
+        raise ValueError("Uploaded NAV file is empty.")
     text_head = raw_bytes[:512].decode("utf-8", errors="ignore")
     if filename.lower().endswith(".txt") or ";" in text_head:
         with tempfile.NamedTemporaryFile(suffix=".txt", delete=False) as tf:
@@ -813,7 +864,10 @@ def read_nav_bytes(raw_bytes: bytes, filename: str = "upload.csv") -> pd.DataFra
             return read_amfi(tmp_path)
         finally:
             tmp_path.unlink(missing_ok=True)
-    raw = pd.read_csv(io.BytesIO(raw_bytes), dtype=str)
+    try:
+        raw = pd.read_csv(io.BytesIO(raw_bytes), dtype=str)
+    except pd.errors.EmptyDataError as exc:
+        raise ValueError("Uploaded NAV CSV contains no valid rows.") from exc
     rename_map = {"amfi_code": "scheme_code", "Scheme Code": "scheme_code", "date": "nav_date", "Date": "nav_date", "Net Asset Value": "nav", "Scheme Name": "scheme_name"}
     raw = raw.rename(columns={k: v for k, v in rename_map.items() if k in raw.columns})
     required = {"scheme_code", "nav", "nav_date"}
@@ -822,11 +876,11 @@ def read_nav_bytes(raw_bytes: bytes, filename: str = "upload.csv") -> pd.DataFra
         raise ValueError(f"NAV file missing required columns: {', '.join(missing)}")
     if "scheme_name" not in raw.columns:
         raw["scheme_name"] = raw["scheme_code"].astype(str)
-    raw["scheme_code"] = raw["scheme_code"].astype(str).str.strip()
+    raw["scheme_code"] = _clean_scheme_codes(raw["scheme_code"])
     raw["scheme_name"] = raw["scheme_name"].astype(str).str.strip()
     raw["nav"] = pd.to_numeric(raw["nav"], errors="coerce")
     raw["nav_date"] = _parse_dates(raw["nav_date"])
-    return raw.dropna(subset=["scheme_code", "nav", "nav_date"]).reset_index(drop=True)
+    return raw[(raw["scheme_code"] != "") & raw["nav"].notna() & raw["nav_date"].notna()].reset_index(drop=True)
 
 
 AMFI_MACRO_SIP_URL = "https://www.amfiindia.com/mutual-fund"
@@ -979,7 +1033,5 @@ def parse_amfi_macro_sip_html(html_text: str) -> pd.DataFrame:
 
 def fetch_amfi_macro_sip(timeout: int = 20) -> pd.DataFrame:
     """Fetch official monthly Indian mutual fund industry SIP statistics from amfiindia.com."""
-    req = urllib.request.Request(AMFI_MACRO_SIP_URL, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        html_text = resp.read().decode("utf-8", errors="ignore")
+    html_text = http_get_bytes(AMFI_MACRO_SIP_URL, timeout=timeout, retries=3).decode("utf-8", errors="ignore")
     return parse_amfi_macro_sip_html(html_text)

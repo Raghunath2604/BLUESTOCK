@@ -19,7 +19,6 @@ from bluestock.logging_utils import get_logger
 
 RAW_DIR = Path("data/raw")
 MFAPI_DIR = RAW_DIR / "mfapi"
-_HEADERS = {"User-Agent": "Mozilla/5.0"}
 _logger = get_logger("bluestock.fetch_real_data")
 
 AMFI_NAV_URL = "https://www.amfiindia.com/spages/NAVAll.txt"
@@ -35,9 +34,7 @@ def _download_file(url: str, dest: Path, force: bool = False, timeout: int = 30)
     dest.parent.mkdir(parents=True, exist_ok=True)
     if dest.exists() and not force:
         return dest
-    req = urllib.request.Request(url, headers=_HEADERS)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        dest.write_bytes(resp.read())
+    dest.write_bytes(ingest.http_get_bytes(url, timeout=timeout, retries=3))
     return dest
 
 
@@ -96,9 +93,7 @@ def _fetch_mfapi_scheme(code: str, force: bool = False) -> pd.DataFrame:
         payload = json.loads(cache_path.read_text(encoding="utf-8"))
     else:
         url = f"https://api.mfapi.in/mf/{code}"
-        req = urllib.request.Request(url, headers=_HEADERS)
-        with urllib.request.urlopen(req, timeout=25) as resp:
-            raw = resp.read().decode("utf-8", errors="ignore")
+        raw = ingest.http_get_bytes(url, timeout=25, retries=3).decode("utf-8", errors="ignore")
         payload = json.loads(raw)
         if payload.get("status") == "SUCCESS" and payload.get("data"):
             cache_path.write_text(raw, encoding="utf-8")
