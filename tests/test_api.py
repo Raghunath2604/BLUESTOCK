@@ -276,6 +276,6 @@ def test_copilot_optional_gemini_synthesis(monkeypatch):
         overview={"dq": {}, "models": {}, "benchmarks": [], "macro_sip": []},
         funds=[],
     )
-    assert res_gem["ai_engine"] == "gemini-2.5-flash"
+    assert res_gem["ai_engine"] == "gemini-flash-lite-latest"
     assert res_gem["headline"] == "Gemini Synthesized SIP Plan"
     assert res_gem["key_metrics"] == res_det["key_metrics"]

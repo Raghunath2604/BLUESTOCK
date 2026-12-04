@@ -36,9 +36,9 @@ def _get_gemini_api_key() -> str:
 
 
 def _synthesize_with_gemini(question: str, verified: dict[str, Any], api_key: str) -> dict[str, Any]:
-    """Optionally refine summary/bullets with Gemini 2.5 Flash constrained strictly to verified metrics."""
-    model = os.getenv("BLUESTOCK_GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    """Optionally refine summary/bullets with Gemini constrained strictly to verified metrics."""
+    primary = os.getenv("BLUESTOCK_GEMINI_MODEL", "gemini-flash-lite-latest").strip() or "gemini-flash-lite-latest"
+    candidates = [primary] if primary == "gemini-3-flash-preview" else [primary, "gemini-3-flash-preview"]
     compact_ctx = {
         "intent": verified.get("intent"),
         "headline": verified.get("headline"),
@@ -74,29 +74,34 @@ def _synthesize_with_gemini(question: str, verified: dict[str, Any], api_key: st
             },
         }
     ).encode("utf-8")
-    req = urllib.request.Request(
-        url,
-        data=body,
-        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=4.5) as resp:
-            raw = json.loads(resp.read().decode("utf-8"))
-        text = raw["candidates"][0]["content"]["parts"][0]["text"]
-        parsed = json.loads(text)
-        if not isinstance(parsed, dict) or not parsed.get("summary"):
-            return {**verified, "ai_engine": "bluestock-quant"}
-        return {
-            **verified,
-            "ai_engine": model,
-            "headline": str(parsed.get("headline") or verified["headline"]),
-            "summary": str(parsed["summary"]),
-            "bullets": [str(b) for b in (parsed.get("bullets") or verified["bullets"])][:4],
-            "follow_ups": [str(f) for f in (parsed.get("follow_ups") or verified["follow_ups"])][:3],
-        }
-    except (urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError, TypeError):
-        return {**verified, "ai_engine": "bluestock-quant"}
+
+    for model in candidates:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        req = urllib.request.Request(
+            url,
+            data=body,
+            headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=5.0) as resp:
+                raw = json.loads(resp.read().decode("utf-8"))
+            text = str(raw["candidates"][0]["content"]["parts"][0]["text"]).strip()
+            if text.startswith("```"):
+                text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.DOTALL).strip()
+            parsed = json.loads(text)
+            if isinstance(parsed, dict) and parsed.get("summary"):
+                return {
+                    **verified,
+                    "ai_engine": model,
+                    "headline": str(parsed.get("headline") or verified["headline"]),
+                    "summary": str(parsed["summary"]),
+                    "bullets": [str(b) for b in (parsed.get("bullets") or verified["bullets"])][:4],
+                    "follow_ups": [str(f) for f in (parsed.get("follow_ups") or verified["follow_ups"])][:3],
+                }
+        except (urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError, TypeError):
+            continue
+    return {**verified, "ai_engine": "bluestock-quant"}
 
 
 def _fmt_pct(val: float | None, decimals: int = 1, signed: bool = False) -> str:
