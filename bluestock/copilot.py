@@ -38,7 +38,7 @@ def _get_gemini_api_key() -> str:
 def _synthesize_with_gemini(question: str, verified: dict[str, Any], api_key: str) -> dict[str, Any]:
     """Optionally refine summary/bullets with Gemini constrained strictly to verified metrics."""
     primary = os.getenv("BLUESTOCK_GEMINI_MODEL", "gemini-flash-lite-latest").strip() or "gemini-flash-lite-latest"
-    candidates = [primary] if primary == "gemini-3-flash-preview" else [primary, "gemini-3-flash-preview"]
+    candidates = [primary] if primary == "gemini-3.5-flash-lite" else [primary, "gemini-3.5-flash-lite"]
     compact_ctx = {
         "intent": verified.get("intent"),
         "headline": verified.get("headline"),
@@ -84,7 +84,7 @@ def _synthesize_with_gemini(question: str, verified: dict[str, Any], api_key: st
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=5.0) as resp:
+            with urllib.request.urlopen(req, timeout=8.5) as resp:
                 raw = json.loads(resp.read().decode("utf-8"))
             text = str(raw["candidates"][0]["content"]["parts"][0]["text"]).strip()
             if text.startswith("```"):

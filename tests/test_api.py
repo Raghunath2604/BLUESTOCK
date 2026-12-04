@@ -54,6 +54,7 @@ def _asgi_request(app, method: str, path: str, query: str = "", payload: dict[st
 
 
 def test_api_end_to_end_endpoints_and_validation(tmp_path, monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     db_file = tmp_path / "api_test.db"
     monkeypatch.setenv("BLUESTOCK_DB_PATH", str(db_file))
     monkeypatch.setenv("BLUESTOCK_MODEL_DIR", str(tmp_path / "models"))
@@ -185,9 +186,11 @@ def test_api_end_to_end_endpoints_and_validation(tmp_path, monkeypatch):
     assert st_ai2 == 200 and body_ai2["intent"] == "portfolio_stress"
 
 
-def test_vercel_serverless_api_end_to_end():
+def test_vercel_serverless_api_end_to_end(monkeypatch):
     import importlib
     from pathlib import Path
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
 
     snap_path = Path("api/snapshot.json.gz")
     if not snap_path.exists():
