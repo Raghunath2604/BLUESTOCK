@@ -28,13 +28,27 @@ def render(cfg, status: dict) -> None:
     ver = state.get_market_version(cfg.db_path)
     asof_str = status.get("max_nav_date") or ""
     date_label = f"Data as of {dt.date.fromisoformat(asof_str[:10]).strftime('%d %b %Y')}" if asof_str else "No data loaded"
-    render_page_header("Overview", "Where your plan stands, and what the model likes this month", right_text=date_label)
+    render_page_header("Executive Dashboard", "Where your plan stands, live market freshness, and model signals this month", right_text=date_label)
 
     preds = state.get_predictions_df(cfg.db_path, ver, 36)
     screener = state.get_screener_df(cfg.db_path, ver, 36)
     nav = state.get_nav_matrix(cfg.db_path, ver)
     bm = state.get_benchmark_matrix(cfg.db_path, ver)
+    dq = state.get_data_quality_report(cfg.db_path, state.get_data_version(cfg.db_path))
+    champ12, _ = state.get_champion_and_runs(12, data.model_store_stamp())
     cur_style = ss.get("currency_style", "lakh_crore")
+
+    with st.container(border=True):
+        ek1, ek2, ek3, ek4 = st.columns(4)
+        with ek1:
+            st.markdown(f"<div class='bs-kpi-label'>Active covered funds</div><div class='bs-kpi-value' style='font-size:24px;'>{dq['active_funds']:,}</div>", unsafe_allow_html=True)
+        with ek2:
+            st.markdown(f"<div class='bs-kpi-label'>NAV freshness (&le;5d)</div><div class='bs-kpi-value' style='font-size:24px;color:{TOKENS['gain']};'>{dq['fresh_pct']:.1f}%</div>", unsafe_allow_html=True)
+        with ek3:
+            auc_txt = f"{champ12['metrics']['auc']:.3f} ({champ12['metrics']['precision_top_decile'] * 100:.0f}% top 10%)" if champ12 else "-"
+            st.markdown(f"<div class='bs-kpi-label'>12m champion AUC · Top decile</div><div class='bs-kpi-value' style='font-size:22px;color:{TOKENS['cobalt']};'>{auc_txt}</div>", unsafe_allow_html=True)
+        with ek4:
+            st.markdown(f"<div class='bs-kpi-label'>NAV & benchmark rows</div><div class='bs-kpi-value' style='font-size:24px;'>{status['counts'].get('NAV history', 0):,}</div>", unsafe_allow_html=True)
 
     col_left, col_right = st.columns([1.45, 1.0], gap="medium")
 
@@ -189,12 +203,15 @@ def render(cfg, status: dict) -> None:
             </table>
             """
             st.markdown(status_html, unsafe_allow_html=True)
-            b1, b2 = st.columns(2)
+            b1, b2, b3 = st.columns(3)
             with b1:
-                if st.button("Open Data pipeline", key="ov_to_pipe", width="stretch"):
-                    state.go_to("Data pipeline")
+                if st.button("Data Monitor", key="ov_to_pipe", width="stretch"):
+                    state.go_to("Data Quality Monitor")
             with b2:
-                if st.button("Open Model health", key="ov_to_health", width="stretch"):
-                    state.go_to("Model health")
+                if st.button("Model Health", key="ov_to_health", width="stretch"):
+                    state.go_to("Model Performance")
+            with b3:
+                if st.button("Market View", key="ov_to_mkt", width="stretch"):
+                    state.go_to("Market Overview")
 
     render_disclosure_footer(status.get("is_synthetic_funds", False), status.get("has_synthetic_sips", True))

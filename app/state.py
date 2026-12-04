@@ -21,10 +21,25 @@ OBJECTIVE_MAP = {
     "Inverse volatility": "inverse_volatility",
 }
 
+PAGE_ALIASES: dict[str, str] = {
+    "Overview": "Executive Dashboard",
+    "Fund explorer": "Mutual Fund Explorer",
+    "Fund detail": "Fund Risk Analysis",
+    "Model picks": "ML Prediction Center",
+    "Portfolio builder": "Portfolio Builder",
+    "Optimiser": "Portfolio Optimizer",
+    "Simulator": "Monte Carlo Simulator",
+    "SIP planner": "SIP Planner",
+    "Model health": "Model Performance",
+    "Data pipeline": "Data Quality Monitor",
+    "Reports": "Reports and Exports",
+    "Settings": "Application Settings",
+}
+
 
 def go_to(page_name: str) -> None:
-    """Switch active page in session state."""
-    st.session_state["active_page"] = page_name
+    """Switch active page in session state, normalizing legacy route aliases."""
+    st.session_state["active_page"] = PAGE_ALIASES.get(page_name, page_name)
     st.rerun()
 
 
@@ -465,9 +480,9 @@ def load_portfolio_for_ui(db_path: str, portfolio_id: int) -> dict[str, Any]:
 
 
 def init_session_state(cfg, db_path: str, version: str) -> None:
-    """Seed st.session_state defaults so all 12 screens share selections and settings smoothly."""
+    """Seed st.session_state defaults so all 16 screens share selections and settings smoothly."""
     ss = st.session_state
-    ss.setdefault("active_page", "Overview")
+    ss.setdefault("active_page", "Executive Dashboard")
     ss.setdefault("picks_horizon", 36)
     ss.setdefault("risk_free_rate", float(cfg.risk_free_rate))
     ss.setdefault("builder_lookback_y", 5)

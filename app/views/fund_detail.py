@@ -35,30 +35,48 @@ def render(cfg, status: dict) -> None:
         return
 
     fid = ss.get("selected_fund_id") or int(screener.iloc[0]["fund_id"])
+    scheme_map = {
+        f"{r['scheme_name']} ({r['category'] or '-'} · {r['plan'] or '-'})": int(r["fund_id"])
+        for _, r in screener.iterrows()
+    }
+    rev_scheme_map = {v: k for k, v in scheme_map.items()}
+    if int(fid) not in rev_scheme_map:
+        fid = int(screener.iloc[0]["fund_id"])
+
+    sel_lbl = st.selectbox(
+        "Inspect scheme",
+        list(scheme_map.keys()),
+        index=list(scheme_map.keys()).index(rev_scheme_map[int(fid)]),
+        label_visibility="collapsed",
+        key="fd_scheme_sel",
+    )
+    fid = scheme_map[sel_lbl]
+    ss["selected_fund_id"] = fid
+
     match = screener[screener["fund_id"] == int(fid)]
     row = match.iloc[0] if not match.empty else screener.iloc[0]
     fid = int(row["fund_id"])
 
     launch_yr = str(row.get("launch_date") or "")[:4] or "Unknown"
     bm_name = str(row.get("benchmark") or "NIFTY 500")
-    sub = f"{row['category'] or 'Uncategorised'}, {row['plan'] or 'Growth'} plan, launched {launch_yr}. Benchmark: {bm_name}"
+    sub = f"Fund Risk Analysis · {row['category'] or 'Uncategorised'}, {row['plan'] or 'Growth'} plan, launched {launch_yr}. Benchmark: {bm_name}"
 
     h_l, h_b1, h_b2 = st.columns([3.8, 1.0, 1.1])
     with h_l:
         render_page_header(str(row["scheme_name"]), sub)
     with h_b1:
-        if st.button("Back to explorer", key="fd_back", width="stretch"):
-            state.go_to("Fund explorer")
+        if st.button("Back to Explorer", key="fd_back", width="stretch"):
+            state.go_to("Mutual Fund Explorer")
     with h_b2:
-        if st.button("Add to portfolio", type="primary", key="fd_add", width="stretch"):
+        if st.button("Add to Portfolio", type="primary", key="fd_add", width="stretch"):
             cur = list(ss.get("portfolio_fund_ids", []))
             if fid not in cur:
                 if len(cur) >= 8:
-                    st.warning("Portfolio holds at most 8 funds. Remove one in Portfolio builder first.")
+                    st.warning("Portfolio holds at most 8 funds. Remove one in Portfolio Builder first.")
                 else:
                     cur.append(fid)
                     ss["portfolio_fund_ids"] = cur
-            state.go_to("Portfolio builder")
+            state.go_to("Portfolio Builder")
 
     nav = state.get_nav_matrix(cfg.db_path, ver)
     bm = state.get_benchmark_matrix(cfg.db_path, ver)

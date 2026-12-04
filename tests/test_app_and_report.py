@@ -14,18 +14,22 @@ from bluestock import report
 APP_PATH = Path(__file__).resolve().parent.parent / "app" / "streamlit_app.py"
 
 ALL_PAGES = [
-    "Overview",
-    "Fund explorer",
-    "Fund detail",
-    "Model picks",
-    "Portfolio builder",
-    "Optimiser",
-    "Simulator",
-    "SIP planner",
-    "Model health",
-    "Data pipeline",
-    "Reports",
-    "Settings",
+    "Executive Dashboard",
+    "Market Overview",
+    "Mutual Fund Explorer",
+    "Fund Comparison",
+    "Fund Risk Analysis",
+    "ML Prediction Center",
+    "Explainable AI",
+    "Portfolio Builder",
+    "Portfolio Optimizer",
+    "SIP Planner",
+    "Monte Carlo Simulator",
+    "Portfolio Stress Testing",
+    "Model Performance",
+    "Data Quality Monitor",
+    "Reports and Exports",
+    "Application Settings",
 ]
 
 
@@ -52,13 +56,14 @@ def _extract_pdf_text(pdf_bytes: bytes) -> str:
     return joined + "\n" + "".join(literals)
 
 
-def test_t12_t13_all_12_screens_render_without_exceptions_and_show_disclosure():
+def test_t12_t13_all_16_screens_render_without_exceptions_and_show_disclosure():
     db_file = Path(__file__).resolve().parent.parent / "data" / "bluestock.db"
     if not db_file.exists():
         from scripts.make_demo_db import main as make_demo
 
         make_demo(path=str(db_file), n_funds=8, years=6, seed=1)
 
+    assert len(ALL_PAGES) == 16
     for page in ALL_PAGES:
         at = AppTest.from_file(str(APP_PATH))
         at.session_state["active_page"] = page
@@ -66,8 +71,15 @@ def test_t12_t13_all_12_screens_render_without_exceptions_and_show_disclosure():
         assert not at.exception, f"Page {page} raised exception: {at.exception}"
         all_markdown = "\n".join(m.value for m in at.markdown)
         assert report.DISCLOSURE_TEXT in all_markdown, f"Disclosure missing on page {page}"
-        if page == "Fund detail" and (Path(__file__).resolve().parent.parent / "models" / "champion_h36.json").exists():
-            assert "Score breakdown unavailable" not in all_markdown, "Fund detail failed to compute score drivers"
+        if page == "Fund Risk Analysis" and (Path(__file__).resolve().parent.parent / "models" / "champion_h36.json").exists():
+            assert "Score breakdown unavailable" not in all_markdown, "Fund Risk Analysis failed to compute score drivers"
+
+    # Legacy alias routes must still resolve cleanly without errors
+    at_legacy = AppTest.from_file(str(APP_PATH))
+    at_legacy.session_state["active_page"] = "Optimiser"
+    at_legacy.run(timeout=60)
+    assert not at_legacy.exception
+    assert at_legacy.session_state["active_page"] == "Portfolio Optimizer"
 
 
 def test_t14_pdf_export_respects_selected_sections_and_always_includes_disclosure():
@@ -215,40 +227,40 @@ def test_interactive_cross_screen_workflows_and_saved_mix_roundtrip(tmp_path):
         con.close()
 
     at = AppTest.from_file(str(APP_PATH))
-    at.session_state["active_page"] = "Portfolio builder"
+    at.session_state["active_page"] = "Portfolio Builder"
     at.session_state["portfolio_fund_ids"] = demo_fids
     at.run(timeout=60)
     assert not at.exception
     at.button(key="pb_build").click().run(timeout=60)
     assert not at.exception
-    assert at.session_state["active_page"] == "Optimiser"
+    assert at.session_state["active_page"] == "Portfolio Optimizer"
     assert any(b.key == "opt_sim" for b in at.button)
 
     at.button(key="opt_sim").click().run(timeout=60)
     assert not at.exception
-    assert at.session_state["active_page"] == "Simulator"
+    assert at.session_state["active_page"] == "Monte Carlo Simulator"
     assert any(b.key == "sim_to_sip" for b in at.button)
 
     at.button(key="sim_to_sip").click().run(timeout=60)
     assert not at.exception
-    assert at.session_state["active_page"] == "SIP planner"
+    assert at.session_state["active_page"] == "SIP Planner"
     assert float(at.session_state["sp_goal"]) == float(at.session_state["sim_goal"])
 
-    at.session_state["active_page"] = "Fund explorer"
+    at.session_state["active_page"] = "Mutual Fund Explorer"
     at.run(timeout=60)
     assert not at.exception
     at.button(key="fe_reset_filters").click().run(timeout=60)
     assert not at.exception
 
-    at.session_state["active_page"] = "Model picks"
+    at.session_state["active_page"] = "ML Prediction Center"
     at.run(timeout=60)
     assert not at.exception
     if any(b.key == "mp_open_detail" for b in at.button):
         at.button(key="mp_open_detail").click().run(timeout=60)
         assert not at.exception
-        assert at.session_state["active_page"] == "Fund detail"
-        at.session_state["active_page"] = "Model picks"
+        assert at.session_state["active_page"] == "Fund Risk Analysis"
+        at.session_state["active_page"] = "ML Prediction Center"
         at.run(timeout=60)
     at.button(key="mp_to_health").click().run(timeout=60)
     assert not at.exception
-    assert at.session_state["active_page"] == "Model health"
+    assert at.session_state["active_page"] == "Model Performance"

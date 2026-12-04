@@ -173,6 +173,12 @@ def inject_theme_css() -> None:
       .block-container {{
         padding: 16px 20px 24px 20px !important;
       }}
+      .bs-table {{
+        display: block;
+        width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+      }}
     }}
     section[data-testid="stSidebar"] {{
       background-color: var(--bs-sidebar) !important;
@@ -231,14 +237,14 @@ def inject_theme_css() -> None:
     /* Sidebar navigation button styling via st.container(key=...) */
     section[data-testid="stSidebar"] [class*="st-key-bs_nav_"] button {{
       width: 100%;
-      min-height: 28px !important;
+      min-height: 25px !important;
       height: auto !important;
       justify-content: flex-start !important;
       text-align: left !important;
       border: none !important;
       border-radius: 3px !important;
-      padding: 4px 10px !important;
-      font-size: 13.5px !important;
+      padding: 3px 10px !important;
+      font-size: 13px !important;
       margin: 0 !important;
       box-shadow: none !important;
     }}
@@ -511,7 +517,7 @@ def render_stale_banner(days_stale: int | None, max_nav_date: str | None) -> Non
     if days_stale is not None and days_stale > 2:
         st.markdown(
             f"<div class='bs-stale-banner'>Prices were last updated {int(days_stale)} days ago ({esc(max_nav_date)}). "
-            "Results may be out of date. Check <b>Data pipeline</b> for the latest run.</div>",
+            "Results may be out of date. Check <b>Data Quality Monitor</b> for the latest run.</div>",
             unsafe_allow_html=True,
         )
 

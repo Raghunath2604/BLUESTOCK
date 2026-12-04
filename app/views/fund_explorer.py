@@ -99,9 +99,14 @@ def render(cfg, status: dict) -> None:
                     hide_index=True,
                     width="stretch",
                 )
-                if st.button("Use compared schemes in Portfolio builder", type="primary", key="fe_cmp_to_pb"):
-                    ss["portfolio_fund_ids"] = [int(x) for x in cmp_df["fund_id"].tolist()][:8]
-                    state.go_to("Portfolio builder")
+                c_b1, c_b2 = st.columns(2)
+                with c_b1:
+                    if st.button("Use compared schemes in Portfolio Builder", type="primary", key="fe_cmp_to_pb", width="stretch"):
+                        ss["portfolio_fund_ids"] = [int(x) for x in cmp_df["fund_id"].tolist()][:8]
+                        state.go_to("Portfolio Builder")
+                with c_b2:
+                    if st.button("Open full Fund Comparison", key="fe_cmp_to_fc", width="stretch"):
+                        state.go_to("Fund Comparison")
 
             row_limit_lbl = ss.get("fe_rows_limit", "15")
             row_limit = len(filtered) if row_limit_lbl == "All" else int(row_limit_lbl)
@@ -154,9 +159,9 @@ def render(cfg, status: dict) -> None:
                 with a1:
                     chosen_lbl = st.selectbox("Inspect scheme detail", list(name_to_id.keys()), label_visibility="collapsed", key="fe_inspect_sel")
                 with a2:
-                    if st.button("Open Fund detail", type="primary", key="fe_open_detail", width="stretch"):
+                    if st.button("Open Risk Analysis", type="primary", key="fe_open_detail", width="stretch"):
                         ss["selected_fund_id"] = name_to_id[chosen_lbl]
-                        state.go_to("Fund detail")
+                        state.go_to("Fund Risk Analysis")
                 with a3:
                     comp_ids = list(ss.get("compare_fund_ids", []))
                     cmp_labels = st.multiselect(
