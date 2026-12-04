@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS predictions (
   fund_id INTEGER NOT NULL REFERENCES funds(fund_id),
   asof_date DATE NOT NULL, horizon_m INTEGER NOT NULL,
   model_version TEXT NOT NULL, prob_outperform REAL NOT NULL, rank INTEGER,
+  prob_std REAL, prob_low REAL, prob_high REAL, confidence_label TEXT,
   PRIMARY KEY (fund_id, asof_date, horizon_m, model_version)
 );
 CREATE TABLE IF NOT EXISTS portfolios (

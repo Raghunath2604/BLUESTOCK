@@ -1,4 +1,4 @@
-"""Screen 9: Model health — accuracy by version, baselines, walk-forward fold diagram, and drift."""
+"""Screen 9: Model health — multi-model comparison, permutation importance, calibration, usefulness, and drift."""
 
 from __future__ import annotations
 
@@ -57,12 +57,23 @@ def _plot_walk_forward_diagram(horizon_m: int, n_folds: int = 5, test_m: int = 1
     return fig
 
 
+def _family_label(fam: str | None) -> str:
+    return {
+        "random_forest": "Random Forest",
+        "hist_gradient_boosting": "HistGradientBoosting",
+        "logistic_regression": "Logistic regression",
+        "rank_ret_12m": "Rank by 12m return",
+        "rank_expense_ratio": "Rank by lower expense ratio",
+        "majority_class": "Majority class",
+    }.get(str(fam or "random_forest"), str(fam))
+
+
 def render(cfg, status: dict) -> None:
     """Render Screen 9: Model health."""
     ver = state.get_market_version(cfg.db_path)
     asof_str = status.get("max_nav_date") or ""
     date_label = f"Data as of {dt.date.fromisoformat(asof_str[:10]).strftime('%d %b %Y')}" if asof_str else ""
-    render_page_header("Model health", "Every training run, how it is scored, and whether new data still looks familiar", right_text=date_label)
+    render_page_header("Model health", "Model comparison, walk-forward validation, calibration, and feature drift", right_text=date_label)
 
     h_lbl = st.segmented_control(
         "Horizon",
@@ -72,6 +83,7 @@ def render(cfg, status: dict) -> None:
     ) or "36 months"
     h_m = int(h_lbl.split()[0])
     champ, runs = state.get_champion_and_runs(h_m, data.model_store_stamp())
+    diag = champ if (champ and champ.get("model_comparison")) else (runs[-1] if runs and runs[-1].get("model_comparison") else champ)
 
     left_col, right_col = st.columns([1.45, 1.0], gap="medium")
 
@@ -95,7 +107,7 @@ def render(cfg, status: dict) -> None:
                         x=labels, y=accs, mode="lines+markers",
                         line={"color": TOKENS["cobalt"], "width": 2.2},
                         marker={"size": 7, "color": "#FFFFFF", "line": {"color": TOKENS["cobalt"], "width": 2}},
-                        name="Random Forest",
+                        name="Selected champion",
                     )
                 )
                 fig.add_trace(
@@ -106,7 +118,7 @@ def render(cfg, status: dict) -> None:
                     )
                 )
                 fig.update_layout(
-                    height=220,
+                    height=205,
                     margin={"l": 42, "r": 18, "t": 12, "b": 30},
                     paper_bgcolor="#FFFFFF",
                     plot_bgcolor="#FFFFFF",
@@ -117,47 +129,70 @@ def render(cfg, status: dict) -> None:
                 st.plotly_chart(fig, width="stretch", config={"displayModeBar": False}, key="mh_acc_chart")
 
         with st.container(border=True):
-            st.markdown("<div class='bs-panel-title'>Recent training runs and baselines</div>", unsafe_allow_html=True)
+            st.markdown("<div class='bs-panel-title'>Recent training runs and model comparison</div>", unsafe_allow_html=True)
             if not runs:
                 st.caption("No logged runs yet.")
             else:
                 champ_ver = champ["version"] if champ else ""
                 tbl = [
                     ("<table class='bs-table'><thead><tr>"
-                    "<th>Run</th><th>Date</th><th style='text-align:right;'>Trees</th>"
-                    "<th style='text-align:right;'>Depth</th><th style='text-align:right;'>Balanced acc</th>"
-                    "<th style='text-align:right;'>AUC</th><th style='text-align:right;'>Status</th>"
+                    "<th>Run</th><th>Family</th><th>Date</th>"
+                    "<th style='text-align:right;'>Bal acc</th><th style='text-align:right;'>AUC</th>"
+                    "<th style='text-align:right;'>F1</th><th style='text-align:right;'>Status</th>"
                     "</tr></thead><tbody>")
                 ]
                 for r in reversed(runs[-6:]):
                     m = r["metrics"]
-                    rp = r.get("rf_params") or {}
-                    trees = rp.get("n_estimators", cfg.rf.get("n_estimators", "-"))
-                    depth = rp.get("max_depth", cfg.rf.get("max_depth", "-"))
+                    fam = "HistGB" if r.get("model_family") == "hist_gradient_boosting" else "RF"
                     is_live = r["version"] == champ_ver
                     st_chip = chip_html("Live", "gain") if is_live else chip_html("Archived", "tint")
                     dt_lbl = dt.datetime.fromisoformat(r["created_at"]).strftime("%d %b %Y")
+                    f1_txt = f"{m['f1']:.3f}" if m.get("f1") is not None else "-"
                     tbl.append(
                         f"<tr><td style='font-weight:600;'>{esc(r['version'])}</td>"
+                        f"<td style='color:{TOKENS['muted']};'>{fam}</td>"
                         f"<td style='color:{TOKENS['muted']};'>{dt_lbl}</td>"
-                        f"<td style='text-align:right;'>{esc(trees)}</td>"
-                        f"<td style='text-align:right;'>{esc(depth)}</td>"
                         f"<td style='text-align:right;font-weight:600;'>{m['balanced_acc'] * 100:.1f}%</td>"
                         f"<td style='text-align:right;'>{m['auc']:.3f}</td>"
+                        f"<td style='text-align:right;'>{f1_txt}</td>"
                         f"<td style='text-align:right;'>{st_chip}</td></tr>"
                     )
                 tbl.append("</tbody></table>")
                 st.markdown("".join(tbl), unsafe_allow_html=True)
 
-                if champ and champ.get("baselines"):
+                if diag and diag.get("model_comparison"):
+                    diag_fam = diag.get("model_family", "random_forest")
+                    st.markdown(
+                        f"<div style='font-size:12px;font-weight:600;margin:12px 0 4px 0;'>Model comparison (run {esc(diag.get('version', ''))}, same embargoed folds)</div>",
+                        unsafe_allow_html=True,
+                    )
+                    ctbl = [
+                        ("<table class='bs-table'><thead><tr>"
+                        "<th>Model</th><th style='text-align:right;'>Bal acc</th>"
+                        "<th style='text-align:right;'>AUC</th><th style='text-align:right;'>F1</th>"
+                        "<th style='text-align:right;'>Top 10%</th><th style='text-align:right;'>ECE / Brier</th>"
+                        "</tr></thead><tbody>")
+                    ]
+                    for row_m in diag["model_comparison"]:
+                        mname = row_m.get("model", "")
+                        is_sel = mname == diag_fam
+                        style = f"font-weight:600;color:{TOKENS['cobalt']};" if is_sel else ""
+                        tag = " (selected)" if is_sel else ""
+                        f1_s = f"{row_m['f1']:.2f}" if row_m.get("f1") is not None else "-"
+                        br_s = f"{row_m['brier']:.2f}" if row_m.get("brier") is not None else "-"
+                        ctbl.append(
+                            f"<tr><td style='{style}'>{esc(_family_label(mname))}{tag}</td>"
+                            f"<td style='text-align:right;{style}'>{row_m['balanced_acc'] * 100:.1f}%</td>"
+                            f"<td style='text-align:right;'>{row_m['auc']:.3f}</td>"
+                            f"<td style='text-align:right;'>{f1_s}</td>"
+                            f"<td style='text-align:right;'>{row_m.get('precision_top_decile', 0) * 100:.1f}%</td>"
+                            f"<td style='text-align:right;'>{row_m.get('ece', 0):.2f} / {br_s}</td></tr>"
+                        )
+                    ctbl.append("</tbody></table>")
+                    st.markdown("".join(ctbl), unsafe_allow_html=True)
+                elif champ and champ.get("baselines"):
                     st.markdown("<div style='font-size:12px;font-weight:600;margin:12px 0 4px 0;'>Baseline comparison (same folds)</div>", unsafe_allow_html=True)
                     btbl = ["<table class='bs-table'><thead><tr><th>Model</th><th style='text-align:right;'>Balanced acc</th><th style='text-align:right;'>AUC</th><th style='text-align:right;'>Top decile</th></tr></thead><tbody>"]
-                    label_map = {
-                        "majority_class": "Majority class",
-                        "rank_ret_12m": "Rank by 12-month return",
-                        "rank_expense_ratio": "Rank by lower expense ratio",
-                        "logistic_regression": "Logistic regression",
-                    }
                     cm = champ["metrics"]
                     btbl.append(
                         f"<tr><td style='font-weight:600;color:{TOKENS['cobalt']};'>Random Forest (champion)</td>"
@@ -167,13 +202,37 @@ def render(cfg, status: dict) -> None:
                     )
                     for bkey, bvals in champ["baselines"].items():
                         btbl.append(
-                            f"<tr><td>{label_map.get(bkey, bkey)}</td>"
+                            f"<tr><td>{esc(_family_label(bkey))}</td>"
                             f"<td style='text-align:right;'>{bvals['balanced_acc'] * 100:.1f}%</td>"
                             f"<td style='text-align:right;'>{bvals['auc']:.3f}</td>"
                             f"<td style='text-align:right;'>{bvals.get('precision_top_decile', 0) * 100:.1f}%</td></tr>"
                         )
                     btbl.append("</tbody></table>")
                     st.markdown("".join(btbl), unsafe_allow_html=True)
+
+        if diag and diag.get("feature_importances"):
+            with st.container(border=True):
+                st.markdown("<div class='bs-panel-title'>Out-of-sample feature importance</div>", unsafe_allow_html=True)
+                st.markdown("<div class='bs-panel-sub'>Validation-fold permutation AUC drop on untouched final fold.</div>", unsafe_allow_html=True)
+                top_fi = list(diag["feature_importances"])[:8][::-1]
+                fig_fi = go.Figure(
+                    go.Bar(
+                        x=[float(d["importance"]) for d in top_fi],
+                        y=[str(d["feature"]) for d in top_fi],
+                        orientation="h",
+                        marker_color=TOKENS["cobalt"],
+                    )
+                )
+                fig_fi.update_layout(
+                    height=220,
+                    margin={"l": 115, "r": 16, "t": 8, "b": 22},
+                    paper_bgcolor="#FFFFFF",
+                    plot_bgcolor="#FFFFFF",
+                    xaxis={"title": "AUC permutation impact", "gridcolor": "#EDF1F7", "fixedrange": True},
+                    yaxis={"showgrid": False, "fixedrange": True},
+                    font={"family": "Hanken Grotesk, sans-serif", "size": 11, "color": TOKENS["muted"]},
+                )
+                st.plotly_chart(fig_fi, width="stretch", config={"displayModeBar": False}, key="mh_fi_chart")
 
     with right_col:
         with st.container(border=True):
@@ -184,11 +243,31 @@ def render(cfg, status: dict) -> None:
                 config={"displayModeBar": False},
                 key="mh_wf_chart",
             )
+            ho = diag.get("holdout_metrics") if diag else None
+            ho_txt = (
+                f" Untouched final hold-out fold: Bal acc {ho['balanced_acc'] * 100:.1f}%, AUC {ho['auc']:.3f}, Top-decile {ho['precision_top_decile'] * 100:.1f}%."
+                if ho and ho.get("balanced_acc") is not None
+                else ""
+            )
             st.markdown(
                 f"<div style='font-size:12px;color:{TOKENS['muted']};'>"
-                f"Time runs left to right. Blue: learn from. Grey gap: {h_m}-month embargo skipped. Amber: test window.</div>",
+                f"Blue: learn from. Grey gap: {h_m}-month embargo skipped (and excluded from tuning). Amber: test window.{esc(ho_txt)}</div>",
                 unsafe_allow_html=True,
             )
+
+        if diag and diag.get("usefulness_assessment"):
+            u = diag["usefulness_assessment"]
+            with st.container(border=True):
+                ul, ur = st.columns([1.6, 1.2])
+                with ul:
+                    st.markdown("<div class='bs-panel-title'>Is the model genuinely useful?</div>", unsafe_allow_html=True)
+                with ur:
+                    tone = "gain" if u.get("top_decile_lift", 1.0) >= 1.1 else ("amber" if u.get("folds_above_chance", 0) >= 3 else "loss")
+                    st.markdown(f"<div style='text-align:right;'>{chip_html(u.get('verdict', 'Diagnostic'), tone)}</div>", unsafe_allow_html=True)
+                st.markdown(f"<div style='font-size:12.5px;color:{TOKENS['ink']};margin-top:6px;'>{esc(u.get('summary', ''))}</div>", unsafe_allow_html=True)
+                lim_items = "".join(f"<li style='margin-bottom:3px;'>{esc(item)}</li>" for item in u.get("limitations", []))
+                if lim_items:
+                    st.markdown(f"<ul style='font-size:11.5px;color:{TOKENS['muted']};margin:8px 0 0 16px;padding:0;'>{lim_items}</ul>", unsafe_allow_html=True)
 
         with st.container(border=True):
             latest_feats = state.get_features_df(cfg.db_path, ver, offset=0)

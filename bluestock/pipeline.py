@@ -60,14 +60,16 @@ def run_training_pipeline(
 
             latest = feat_df[feat_df["asof_date"] == feat_df["asof_date"].max()].dropna(subset=["ret_36m"])
             champ_meta = store_dir / f"champion_h{h}.json"
+            brier_val = None
             if champ_meta.exists():
                 meta = json.loads(champ_meta.read_text(encoding="utf-8"))
                 ver_tag = meta["version"]
+                brier_val = meta.get("metrics", {}).get("brier")
                 champ_model = joblib.load(meta["model_path"])
             else:
                 ver_tag = version or "v1"
                 champ_model = model
-            scores = predict.score_funds(champ_model, latest, h, ver_tag)
+            scores = predict.score_funds(champ_model, latest, h, ver_tag, validation_brier=brier_val)
             predict.save_predictions(con, scores)
 
             if verbose:
@@ -133,14 +135,21 @@ def run_nightly_refresh(
                 _logger.warning("AMFI macro SIP refresh skipped: %s", exc)
 
         target_horizons = list(cfg.horizons_months) if all_horizons else [horizon]
-        targets: list[tuple[int, str, str]] = []
+        targets: list[tuple[int, str, str, float | None]] = []
         if model_path and Path(model_path).exists():
-            targets.append((horizon, str(model_path), Path(model_path).stem))
+            targets.append((horizon, str(model_path), Path(model_path).stem, None))
         elif auto_score:
             for h in target_horizons:
                 champ = data.load_champion_meta(h, store_dir=cfg.model_dir)
                 if champ and champ.get("model_path") and Path(champ["model_path"]).exists():
-                    targets.append((int(h), str(champ["model_path"]), str(champ.get("version") or Path(champ["model_path"]).stem)))
+                    targets.append(
+                        (
+                            int(h),
+                            str(champ["model_path"]),
+                            str(champ.get("version") or Path(champ["model_path"]).stem),
+                            champ.get("metrics", {}).get("brier"),
+                        )
+                    )
 
         scored = 0
         if targets:
@@ -151,9 +160,9 @@ def run_nightly_refresh(
             features.save_features(con, feats)
             latest = feats[feats["asof_date"] == feats["asof_date"].max()].dropna(subset=["ret_36m"])
             if not latest.empty:
-                for h, m_path, ver in targets:
+                for h, m_path, ver, brier_val in targets:
                     model = joblib.load(m_path)
-                    scores = predict.score_funds(model, latest, h, ver)
+                    scores = predict.score_funds(model, latest, h, ver, validation_brier=brier_val)
                     scored += predict.save_predictions(con, scores)
 
         return {"status": "ok", "ingest": ingest_report, "benchmarks": bm_report, "macro_sip_months": macro_months, "scored": scored}

@@ -29,6 +29,25 @@ class Settings:
             "max_features": ["sqrt", "log2", 0.3],
         }
     )
+    gb: dict[str, Any] = field(
+        default_factory=lambda: {
+            "learning_rate": 0.05,
+            "max_iter": 250,
+            "max_depth": 5,
+            "min_samples_leaf": 20,
+            "l2_regularization": 1.0,
+        }
+    )
+    gb_search: dict[str, Any] = field(
+        default_factory=lambda: {
+            "n_iter": 4,
+            "learning_rate": [0.02, 0.12],
+            "max_iter": [120, 350],
+            "max_depth": [3, 8],
+            "min_samples_leaf": [10, 40],
+            "l2_regularization": [0.1, 5.0],
+        }
+    )
     mlflow: dict[str, str] = field(
         default_factory=lambda: {
             "tracking_uri": "sqlite:///data/mlflow.db",

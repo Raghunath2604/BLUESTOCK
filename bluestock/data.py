@@ -114,7 +114,8 @@ def load_latest_predictions(con: sqlite3.Connection, horizon_m: int = 36) -> pd.
         SELECT f.fund_id, f.scheme_code, f.scheme_name, f.amc, f.category, f.plan,
                f.launch_date, f.expense_ratio, f.aum_cr, f.benchmark,
                COALESCE(f.data_source, 'amfi') AS data_source,
-               p.asof_date, p.horizon_m, p.model_version, p.prob_outperform, p.rank
+               p.asof_date, p.horizon_m, p.model_version, p.prob_outperform, p.rank,
+               p.prob_std, p.prob_low, p.prob_high, p.confidence_label
         FROM predictions p
         JOIN funds f USING (fund_id)
         WHERE p.horizon_m = ?

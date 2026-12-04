@@ -90,13 +90,32 @@ def test_evaluate_baselines_and_mlflow(tmp_path):
         optimiser=cfg.optimiser,
         simulation=cfg.simulation,
         rf_search={"n_iter": 2, "n_estimators": [20, 40], "max_depth": [4, 6], "min_samples_leaf": [1, 3], "max_features": ["sqrt"]},
+        gb={"learning_rate": 0.08, "max_iter": 25, "max_depth": 3, "min_samples_leaf": 5, "l2_regularization": 1.0},
+        gb_search={"n_iter": 2, "learning_rate": [0.05, 0.1], "max_iter": [20, 35], "max_depth": [3, 4], "min_samples_leaf": [5, 10], "l2_regularization": [0.5, 1.5]},
         mlflow={"tracking_uri": f"sqlite:///{tmp_path / 'mlflow.db'}", "experiment_name": "test_exp", "registered_model_name": "test_rf"},
     )
     res, _ = train.evaluate(df, 12, small_cfg, use_mlflow=True, tune=True, model_version="v_test", store_dir=tmp_path)
     assert len(res) == 3
-    for col in ("balanced_acc", "auc", "precision_top_decile", "ece", "lr_balanced_acc", "ret12m_balanced_acc", "exp_balanced_acc"):
+    for col in (
+        "balanced_acc",
+        "auc",
+        "pr_auc",
+        "precision",
+        "recall",
+        "f1",
+        "brier",
+        "precision_top_decile",
+        "ece",
+        "gb_balanced_acc",
+        "gb_auc",
+        "lr_balanced_acc",
+        "ret12m_balanced_acc",
+        "exp_balanced_acc",
+    ):
         assert col in res.columns
     assert (tmp_path / "champion_h12.json").exists()
+    assert (tmp_path / "comparison_h12_v_test.csv").exists()
+    assert (tmp_path / "importances_h12_v_test.csv").exists()
 
     import json
 
@@ -104,15 +123,33 @@ def test_evaluate_baselines_and_mlflow(tmp_path):
     drift = train.compute_drift_from_stats(champ_meta["feature_stats"], df.tail(16))
     assert {d["feature"] for d in drift} == {"ret_12m", "vol_12m", "expense_ratio", "aum_log"}
     assert "rf_params" in champ_meta and "n_estimators" in champ_meta["rf_params"]
+    assert champ_meta["model_family"] in {"random_forest", "hist_gradient_boosting"}
+    assert "gb_params" in champ_meta and "learning_rate" in champ_meta["gb_params"]
+    assert len(champ_meta["model_comparison"]) == 6
+    assert len(champ_meta["feature_importances"]) > 0
+    assert len(champ_meta["calibration_bins"]) > 0
+    assert champ_meta["holdout_metrics"]["fold"] == 2
+    assert "verdict" in champ_meta["usefulness_assessment"] and len(champ_meta["usefulness_assessment"]["limitations"]) >= 1
 
-    # Score, save idempotently, explain drivers, and test two-snapshot persistent drift flag
+    # Score, save idempotently with uncertainty bounds, explain drivers, and test persistent drift flag
     import joblib
 
-    from bluestock import db, predict
+    from bluestock import data, db, predict
 
     model = joblib.load(champ_meta["model_path"])
-    scored = predict.score_funds(model, df.tail(8), 12, "v_test")
+    scored = predict.score_funds(
+        model,
+        df.tail(8),
+        12,
+        "v_test",
+        validation_brier=champ_meta["metrics"]["brier"],
+    )
     assert set(scored["rank"]) == set(range(1, len(scored) + 1))
+    assert (scored["prob_low"] <= scored["prob_outperform"]).all()
+    assert (scored["prob_outperform"] <= scored["prob_high"]).all()
+    assert (scored["prob_std"] >= 0.0).all()
+    assert set(scored["confidence_label"]).issubset({"High", "Moderate", "Low (toss-up)"})
+
     con = db.connect(tmp_path / "pred_test.db")
     try:
         db.init_db(con)
@@ -120,8 +157,20 @@ def test_evaluate_baselines_and_mlflow(tmp_path):
             con.execute("INSERT INTO funds (fund_id, scheme_code, scheme_name, category) VALUES (?,?,?,?)", (int(fid), f"C{fid}", f"Fund {fid}", "Flexi cap"))
         con.commit()
         assert predict.save_predictions(con, scored) == len(scored)
+        loaded_preds = data.load_latest_predictions(con, horizon_m=12)
+        assert {"prob_std", "prob_low", "prob_high", "confidence_label"}.issubset(loaded_preds.columns)
     finally:
         con.close()
+
+    # Verify uncertainty quantification explicitly on HistGradientBoostingPipeline too
+    feat_cols = [c for c in train.FEATURES if c in df.columns]
+    gb_model = train.make_gb_pipeline({"max_iter": 20, "max_depth": 3, "min_samples_leaf": 5}).fit(
+        df[feat_cols].iloc[:200],
+        df["label"].iloc[:200],
+    )
+    gb_scored = predict.score_funds(gb_model, df.tail(8), 12, "v_gb", validation_brier=0.22)
+    assert (gb_scored["prob_low"] <= gb_scored["prob_outperform"]).all()
+    assert (gb_scored["prob_outperform"] <= gb_scored["prob_high"]).all()
 
     drivers = predict.explain_fund_drivers(model, df.tail(1), champ_meta["feature_stats"])
     assert len(drivers) > 0 and "impact_pts" in drivers[0]
@@ -130,3 +179,28 @@ def test_evaluate_baselines_and_mlflow(tmp_path):
     shifted_df["vol_12m"] = champ_meta["feature_stats"]["vol_12m"]["mean"] + 5.0 * champ_meta["feature_stats"]["vol_12m"]["std"]
     flagged, which = train.check_persistent_retrain_trigger(champ_meta["feature_stats"], shifted_df, shifted_df)
     assert flagged is True and "vol_12m" in which
+
+
+def test_usefulness_assessment_and_calibration_curve():
+    probs = np.array([0.1, 0.15, 0.45, 0.55, 0.85, 0.9])
+    y = np.array([0, 0, 0, 1, 1, 1])
+    bins = train.calibration_curve_table(y, probs, n_bins=3)
+    assert len(bins) >= 2 and all(0.0 <= b["empirical_rate"] <= 1.0 for b in bins)
+
+    fold_df = pd.DataFrame({"balanced_acc": [0.54, 0.57, 0.56]})
+    assess = train.assess_model_usefulness(
+        champion_metrics={"balanced_acc": 0.56, "auc": 0.58, "precision_top_decile": 0.65, "ece": 0.05, "brier": 0.23, "baseline_acc": 0.50},
+        baselines_summary={
+            "majority_class": {"precision_top_decile": 0.50, "balanced_acc": 0.50, "auc": 0.50},
+            "rank_ret_12m": {"precision_top_decile": 0.55, "balanced_acc": 0.53, "auc": 0.54},
+            "rank_expense_ratio": {"precision_top_decile": 0.53, "balanced_acc": 0.62, "auc": 0.61},
+            "logistic_regression": {"precision_top_decile": 0.58, "balanced_acc": 0.55, "auc": 0.56},
+        },
+        fold_df=fold_df,
+        model_family="hist_gradient_boosting",
+        horizon=36,
+    )
+    assert assess["verdict"] == "Useful ranking & directional signal"
+    assert assess["top_decile_lift"] == 1.3
+    assert any("expense ranking" in lim.lower() for lim in assess["limitations"])
+

@@ -21,6 +21,16 @@ from app.ui_theme import (
 from bluestock import data
 
 
+def _confidence_chip(label: str | None, p: float, low: float | None, high: float | None) -> str:
+    txt = str(label or ("High" if abs(p - 0.5) >= 0.14 else ("Moderate" if abs(p - 0.5) >= 0.06 else "Low (toss-up)")))
+    tone = "gain" if txt.startswith("High") else ("amber" if txt.startswith("Moderate") else "muted")
+    if low is not None and high is not None and pd.notna(low) and pd.notna(high):
+        band = f" <span style='font-size:10.5px;color:{TOKENS['muted']};'>({low * 100:.0f}-{high * 100:.0f}%)</span>"
+    else:
+        band = ""
+    return f"{chip_html(txt, tone)}{band}"
+
+
 def _risk_chip(vol: float | None) -> str:
     if vol is None or pd.isna(vol):
         return chip_html("Moderate", "muted")
@@ -82,17 +92,24 @@ def render(cfg, status: dict) -> None:
                 top_rows = merged.head(12)
                 tbl = [
                     ("<table class='bs-table'><thead><tr>"
-                    "<th></th><th>Fund</th><th>Category</th><th style='width:24%;'>Chance of beating peers</th>"
-                    "<th style='text-align:right;'>3-year return</th><th style='text-align:right;'>Risk</th>"
+                    "<th></th><th>Fund</th><th>Category</th><th style='width:22%;'>Chance of beating peers</th>"
+                    "<th>Confidence (90% band)</th><th style='text-align:right;'>3y ret</th><th style='text-align:right;'>Risk</th>"
                     "</tr></thead><tbody>")
                 ]
                 for _, r in top_rows.iterrows():
+                    conf_cell = _confidence_chip(
+                        r.get("confidence_label"),
+                        float(r["prob_outperform"]),
+                        r.get("prob_low"),
+                        r.get("prob_high"),
+                    )
                     tbl.append(
                         f"<tr>"
                         f"<td style='color:{TOKENS['muted']};'>{int(r['rank'])}</td>"
-                        f"<td style='font-weight:600;'>{esc(format_scheme_name(r['scheme_name'], plan=r.get('plan'), max_len=38, include_plan=True))}</td>"
+                        f"<td style='font-weight:600;'>{esc(format_scheme_name(r['scheme_name'], plan=r.get('plan'), max_len=34, include_plan=True))}</td>"
                         f"<td style='color:{TOKENS['muted']};'>{esc(r['category'] or '-')}</td>"
                         f"<td>{probability_bar_html(r['prob_outperform'])}</td>"
+                        f"<td>{conf_cell}</td>"
                         f"<td style='text-align:right;'>{format_pct(r['ret_3y_ann'], 1)}</td>"
                         f"<td style='text-align:right;'>{_risk_chip(r['vol_12m'])}</td>"
                         f"</tr>"
@@ -122,17 +139,21 @@ def render(cfg, status: dict) -> None:
                 bal_acc = m.get("balanced_acc", 0.0)
                 base_acc = m.get("baseline_acc", 0.5)
                 auc_val = m.get("auc", 0.5)
+                f1_val = m.get("f1")
                 top_dec = m.get("precision_top_decile", 0.5)
+                fam_lbl = "HistGradientBoosting" if champ.get("model_family") == "hist_gradient_boosting" else "Random Forest"
+                f1_row = f"<tr><td style='color:{TOKENS['muted']};'>Active model · F1</td><td style='text-align:right;font-weight:600;'>{fam_lbl} · {f1_val:.2f}</td></tr>" if f1_val is not None else ""
+                u_note = (champ.get("usefulness_assessment") or {}).get("verdict")
                 trust_html = f"""
                 <table class='bs-table' style='margin-top:6px;'>
-                  <tr><td style='color:{TOKENS['muted']};'>Cross-validated accuracy</td><td style='text-align:right;font-weight:600;'>{bal_acc * 100:.1f}%</td></tr>
+                  <tr><td style='color:{TOKENS['muted']};'>Cross-validated balanced acc</td><td style='text-align:right;font-weight:600;'>{bal_acc * 100:.1f}%</td></tr>
                   <tr><td style='color:{TOKENS['muted']};'>Always guessing common outcome</td><td style='text-align:right;font-weight:600;'>{base_acc * 100:.1f}%</td></tr>
                   <tr><td style='color:{TOKENS['muted']};'>Top-decile precision / AUC</td><td style='text-align:right;font-weight:600;'>{top_dec * 100:.1f}% · {auc_val:.2f}</td></tr>
-                  <tr><td style='color:{TOKENS['muted']};'>Test method</td><td style='text-align:right;font-weight:600;'>Rolling, forward in time</td></tr>
+                  {f1_row}
                   <tr><td style='color:{TOKENS['muted']};'>Gap kept between training and test</td><td style='text-align:right;font-weight:600;'>{h_m} months</td></tr>
                 </table>
                 <div style='font-size:12px;color:{TOKENS['muted']};margin-top:10px;'>
-                  Every score is checked on years the model never saw with a {h_m}-month embargo. Past results do not guarantee future returns.
+                  {esc(u_note + ': ') if u_note else ''}Every score is checked on years the model never saw with a {h_m}-month embargo. Past results do not guarantee future returns.
                 </div>
                 """
                 st.markdown(trust_html, unsafe_allow_html=True)

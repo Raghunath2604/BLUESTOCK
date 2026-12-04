@@ -30,6 +30,12 @@ _MIGRATIONS: dict[str, list[tuple[str, str]]] = {
         ("warnings_count", "INTEGER DEFAULT 0"),
         ("checks_json", "TEXT"),
     ],
+    "predictions": [
+        ("prob_std", "REAL"),
+        ("prob_low", "REAL"),
+        ("prob_high", "REAL"),
+        ("confidence_label", "TEXT"),
+    ],
 }
 
 
