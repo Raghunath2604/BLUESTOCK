@@ -68,11 +68,14 @@ def render(cfg, status: dict) -> None:
 
             preds = state.get_predictions_df(cfg.db_path, ver, h_m)
             screener = state.get_screener_df(cfg.db_path, ver, h_m)
-            merged = preds.merge(
-                screener[["fund_id", "ret_3y_ann", "vol_12m"]],
-                on="fund_id",
-                how="left",
-            )
+            if preds.empty or screener.empty:
+                merged = pd.DataFrame()
+            else:
+                merged = preds.merge(
+                    screener[["fund_id", "ret_3y_ann", "vol_12m"]],
+                    on="fund_id",
+                    how="left",
+                )
             if ss.get("direct_first", True) and not merged.empty:
                 merged["plan_sort"] = (merged["plan"] != "Direct").astype(int)
                 merged = merged.sort_values(["rank", "plan_sort"]).drop(columns=["plan_sort"])
@@ -85,9 +88,9 @@ def render(cfg, status: dict) -> None:
                 )
 
             if merged.empty:
-                st.warning("No model predictions available for this horizon yet. See Model health.")
-                if st.button("Go to Model health", key="mp_no_preds"):
-                    state.go_to("Model health")
+                st.warning("No model predictions available for this horizon yet. See Model Performance.")
+                if st.button("Go to Model Performance", key="mp_no_preds"):
+                    state.go_to("Model Performance")
             else:
                 top_rows = merged.head(12)
                 tbl = [

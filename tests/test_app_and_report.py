@@ -264,3 +264,17 @@ def test_interactive_cross_screen_workflows_and_saved_mix_roundtrip(tmp_path):
     at.button(key="mp_to_health").click().run(timeout=60)
     assert not at.exception
     assert at.session_state["active_page"] == "Model Performance"
+
+
+def test_clean_install_empty_db_all_16_screens(tmp_path, monkeypatch):
+    """Verify clean-install behavior across all 16 views when SQLite database starts completely empty."""
+    empty_db = tmp_path / "clean_install_empty.db"
+    monkeypatch.setenv("BLUESTOCK_DB_PATH", str(empty_db))
+    for page in ALL_PAGES:
+        at = AppTest.from_file(str(APP_PATH))
+        at.session_state["active_page"] = page
+        at.run(timeout=60)
+        assert not at.exception, f"Empty-DB render raised exception on {page}: {at.exception}"
+        all_markdown = "\n".join(m.value for m in at.markdown)
+        assert report.DISCLOSURE_TEXT in all_markdown, f"Disclosure missing on empty-DB {page}"
+

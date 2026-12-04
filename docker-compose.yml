@@ -7,8 +7,12 @@ services:
     container_name: bluestock-app
     ports:
       - "8501:8501"
+    env_file:
+      - path: .env
+        required: false
     environment:
       - PYTHONUNBUFFERED=1
+      - PYTHONDONTWRITEBYTECODE=1
     volumes:
       - ./data:/app/data
       - ./models:/app/models

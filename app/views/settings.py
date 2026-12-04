@@ -19,7 +19,7 @@ def render(cfg, status: dict) -> None:
     ss = st.session_state
     asof_str = status.get("max_nav_date") or ""
     date_label = f"Data as of {dt.date.fromisoformat(asof_str[:10]).strftime('%d %b %Y')}" if asof_str else ""
-    render_page_header("Settings", "Defaults for calculations, and what the app can and cannot tell you", right_text=date_label)
+    render_page_header("Application Settings", "Defaults for calculations, data provenance, and compliance disclosures", right_text=date_label)
 
     left_col, right_col = st.columns([1.05, 1.0], gap="medium")
 
@@ -82,9 +82,9 @@ def render(cfg, status: dict) -> None:
             )
             with st.expander("View full disclosures and methodological limits"):
                 st.markdown(
-                    "- **Validation & reported claims:** The project documentation reports 92% cross-validated accuracy, a 40% reduction in feature preprocessing time, and >80,000 records as reported claims. In this application, every metric on **Model picks** and **Model health** displays actual measured walk-forward metrics from the active database.\n"
-                    "- **Known data limits:** Past performance has limited persistence; transaction costs, exit loads, and capital gains taxes are not modelled; Monte Carlo bootstrap resamples observed historical months and cannot invent unseen crisis regimes.\n"
-                    "- **Privacy:** No personal investor identity or broker credentials are stored."
+                    "- **Validation & empirical accuracy:** Walk-forward out-of-sample metrics on **Model Performance** and **ML Prediction Center** show measured accuracy on held-out time blocks with horizon-matched embargoes (`h12` through `h60`), rather than synthetic benchmarks.\n"
+                    "- **Known modelling limits:** Ongoing scheme TER is already deducted in daily AMFI NAVs and exit-load turnover impact is estimated diagnostically; capital gains taxes and distributor stamp duties are not modelled. Historical covariance estimates tighten during equity sell-offs, and Monte Carlo bootstrap resamples observed historical regimes.\n"
+                    "- **Privacy:** No API keys, broker credentials, or personal investor identity are stored in tracked code or seeded databases."
                 )
 
     render_disclosure_footer(status.get("is_synthetic_funds", False), status.get("has_synthetic_sips", True))
