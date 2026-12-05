@@ -114,8 +114,23 @@ def save_predictions(con: sqlite3.Connection, scores: pd.DataFrame) -> int:
     return len(rows)
 
 
+def _force_single_job(est) -> None:
+    """Force single-threaded prediction inside estimators so small inference batches avoid loky pool overhead."""
+    if hasattr(est, "n_jobs"):
+        est.n_jobs = 1
+    if hasattr(est, "named_steps"):
+        for sub in est.named_steps.values():
+            _force_single_job(sub)
+    if hasattr(est, "calibrated_classifiers_"):
+        for cc in est.calibrated_classifiers_:
+            _force_single_job(getattr(cc, "estimator", cc))
+    if hasattr(est, "estimator"):
+        _force_single_job(est.estimator)
+
+
 def explain_fund_drivers(model, row_df: pd.DataFrame, feature_stats: dict[str, dict[str, float]] | None = None) -> list[dict[str, float | str]]:
     """Compute per-feature perturbation impact (in percentage points) relative to training medians."""
+    _force_single_job(model)
     feat_cols = list(getattr(model, "feature_names_in_", [c for c in FEATURES if c in row_df.columns]))
     base_df = row_df[feat_cols].iloc[[0]]
     medians = {c: (feature_stats[c]["median"] if feature_stats and c in feature_stats else 0.0) for c in feat_cols}

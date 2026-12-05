@@ -461,7 +461,10 @@ def load_fund_master(con: sqlite3.Connection, df: pd.DataFrame, data_source: str
                 expense_ratio = COALESCE(excluded.expense_ratio, funds.expense_ratio),
                 aum_cr = COALESCE(excluded.aum_cr, funds.aum_cr),
                 benchmark = COALESCE(excluded.benchmark, funds.benchmark),
-                closure_date = COALESCE(excluded.closure_date, funds.closure_date),
+                closure_date = CASE
+                    WHEN excluded.is_active = 1 THEN NULL
+                    ELSE COALESCE(excluded.closure_date, funds.closure_date)
+                END,
                 is_active = excluded.is_active,
                 exit_load_pct = COALESCE(excluded.exit_load_pct, funds.exit_load_pct),
                 min_sip_amount = COALESCE(excluded.min_sip_amount, funds.min_sip_amount),

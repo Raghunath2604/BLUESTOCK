@@ -3,32 +3,95 @@
 import datetime as dt
 import json
 import sqlite3
+import threading
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from . import db, metrics
 
+_MEM_CACHE_LOCK = threading.Lock()
+_NAV_MEM_CACHE: dict[tuple[str, str], pd.DataFrame] = {}
+_DQ_MEM_CACHE: dict[tuple[str, str, int], dict[str, Any]] = {}
+
+
+def _db_file_id(con: sqlite3.Connection) -> str | None:
+    """Return resolved on-disk database path for safe process caching, or None for in-memory DBs."""
+    try:
+        rows = con.execute("PRAGMA database_list").fetchall()
+    except sqlite3.Error:
+        return None
+    for _, name, filename in rows:
+        if name == "main":
+            f = str(filename or "").strip()
+            return f if f else None
+    return None
+
+
+def _nav_cache_version(con: sqlite3.Connection) -> str:
+    """Internal version key including fund master counts for strict in-process cache invalidation."""
+    fund_row = con.execute("SELECT COUNT(*), COALESCE(SUM(is_active), 0), COALESCE(SUM(hold_out), 0) FROM funds").fetchone()
+    return f"{market_data_version(con)}:{fund_row[0]}:{fund_row[1]}:{fund_row[2]}"
+
 
 def nav_wide(con: sqlite3.Connection, fund_ids: Iterable[int] | None = None) -> pd.DataFrame:
     """Daily NAV as a dates x fund_id matrix, forward-filled over market holidays."""
+    db_file = _db_file_id(con)
+    ver = _nav_cache_version(con) if db_file is not None else None
+    if fund_ids is None and db_file is not None and ver is not None:
+        with _MEM_CACHE_LOCK:
+            hit = _NAV_MEM_CACHE.get((db_file, ver))
+        if hit is not None:
+            return hit.copy(deep=False)
+
     if fund_ids is not None:
         ids = [int(i) for i in fund_ids]
         if not ids:
             return pd.DataFrame()
+        if db_file is not None and ver is not None:
+            with _MEM_CACHE_LOCK:
+                hit = _NAV_MEM_CACHE.get((db_file, ver))
+            if hit is not None:
+                avail = [i for i in ids if i in hit.columns]
+                return hit[avail].dropna(how="all") if avail else pd.DataFrame()
         placeholders = ",".join("?" for _ in ids)
-        query = f"SELECT fund_id, nav_date, nav FROM nav_history WHERE fund_id IN ({placeholders})"
-        df = pd.read_sql(query, con, params=ids)
+        rows = con.execute(f"SELECT fund_id, nav_date, nav FROM nav_history WHERE fund_id IN ({placeholders})", ids).fetchall()
     else:
-        df = pd.read_sql("SELECT fund_id, nav_date, nav FROM nav_history", con)
-    if df.empty:
+        rows = con.execute("SELECT fund_id, nav_date, nav FROM nav_history").fetchall()
+
+    if not rows:
         return pd.DataFrame()
-    wide = df.pivot(index="nav_date", columns="fund_id", values="nav")
-    wide.index = pd.to_datetime(wide.index, format="mixed")
+
+    raw_dts = [str(r[1]) for r in rows]
+    u_dts = sorted(set(raw_dts))
+    dt_map = {d: i for i, d in enumerate(u_dts)}
+    u_fids = sorted({int(r[0]) for r in rows})
+    fid_map = {f: i for i, f in enumerate(u_fids)}
+
+    mat = np.full((len(u_dts), len(u_fids)), np.nan, dtype=np.float64)
+    for fid_val, dt_val, nav_val in rows:
+        mat[dt_map[str(dt_val)], fid_map[int(fid_val)]] = float(nav_val)
+
+    try:
+        idx = pd.to_datetime(u_dts, format="%Y-%m-%d")
+    except ValueError:
+        idx = pd.to_datetime(u_dts, format="mixed")
+    wide = pd.DataFrame(mat, index=idx, columns=u_fids)
     wide.index.name = "nav_date"
-    return wide.sort_index().ffill()
+    if not wide.index.is_monotonic_increasing:
+        wide = wide.sort_index()
+    wide = wide.ffill()
+
+    if fund_ids is None and db_file is not None and ver is not None:
+        with _MEM_CACHE_LOCK:
+            if len(_NAV_MEM_CACHE) >= 4:
+                _NAV_MEM_CACHE.clear()
+            _NAV_MEM_CACHE[(db_file, ver)] = wide
+        return wide.copy(deep=False)
+    return wide
 
 
 def monthly_returns(nav: pd.DataFrame, fund_ids: Iterable[int]) -> pd.DataFrame:
@@ -174,26 +237,85 @@ def load_fund_screener_data(
         con,
     ).drop_duplicates(subset=["fund_id"], keep="first")
 
+    if not nav.empty and not nav.index.is_monotonic_increasing:
+        nav = nav.sort_index()
+
+    def _fast_cagr(
+        dts_arr: pd.DatetimeIndex,
+        vals_arr: np.ndarray,
+        end_ts: pd.Timestamp,
+        end_v: float,
+        years: int,
+    ) -> tuple[float | None, int | None]:
+        target_dt = end_ts - pd.DateOffset(years=years)
+        if dts_arr[0] > target_dt:
+            return None, None
+        pos = max(0, int(dts_arr.searchsorted(target_dt, side="right")) - 1)
+        delta = (end_ts - dts_arr[pos]).days
+        if delta < 1 or vals_arr[pos] <= 0.0:
+            return None, pos
+        return float((end_v / float(vals_arr[pos])) ** (metrics.CALENDAR_DAYS_PER_YEAR / delta) - 1.0), pos
+
     records = []
-    for _, frow in funds.iterrows():
-        fid = int(frow["fund_id"])
-        s = nav[fid].dropna() if not nav.empty and fid in nav.columns else pd.Series(dtype=float)
-        if len(s) >= 2:
-            days = max(1, (s.index[-1] - s.index[0]).days)
-            years_hist = days / metrics.CALENDAR_DAYS_PER_YEAR
+    for frow_id in funds["fund_id"].astype(int).tolist():
+        if nav.empty or frow_id not in nav.columns:
+            records.append(
+                {
+                    "fund_id": frow_id,
+                    "ret_1y_ann": None,
+                    "ret_3y_ann": None,
+                    "ret_5y_ann": None,
+                    "worst_fall_5y": None,
+                    "calmar_3y": None,
+                    "history_years": 0.0,
+                }
+            )
+            continue
+
+        arr = nav[frow_id].to_numpy(dtype=np.float64)
+        mask = np.isfinite(arr) & (arr > 0.0)
+        if not mask.any():
+            records.append(
+                {
+                    "fund_id": frow_id,
+                    "ret_1y_ann": None,
+                    "ret_3y_ann": None,
+                    "ret_5y_ann": None,
+                    "worst_fall_5y": None,
+                    "calmar_3y": None,
+                    "history_years": 0.0,
+                }
+            )
+            continue
+
+        vals = arr[mask]
+        dts = nav.index[mask]
+        if len(vals) >= 2:
+            end_dt = dts[-1]
+            end_val = float(vals[-1])
+            years_hist = max(1, int((end_dt - dts[0]).days)) / metrics.CALENDAR_DAYS_PER_YEAR
+
+            r1, _ = _fast_cagr(dts, vals, end_dt, end_val, 1)
+            r3, pos3 = _fast_cagr(dts, vals, end_dt, end_val, 3)
+            r5, _ = _fast_cagr(dts, vals, end_dt, end_val, 5)
+
+            target_5y = end_dt - pd.DateOffset(months=60)
+            pos_5y = 0 if dts[0] >= target_5y else max(0, int(dts.searchsorted(target_5y, side="right")) - 1)
+            v_5y = vals[pos_5y:]
+            worst_fall = metrics.max_drawdown(v_5y) if len(v_5y) >= 2 else None
+
+            if r3 is not None and pos3 is not None:
+                mdd_3y = abs(metrics.max_drawdown(vals[pos3:]))
+                calmar_3y = 0.0 if mdd_3y <= 1e-12 else float(r3 / mdd_3y)
+            else:
+                calmar_3y = None
         else:
             years_hist = 0.0
-
-        r1 = metrics.cagr(s, years=1)
-        r3 = metrics.cagr(s, years=3)
-        r5 = metrics.cagr(s, years=5)
-        tail_5y = metrics.slice_calendar_window(s, months=60)
-        worst_fall = metrics.max_drawdown(tail_5y.to_numpy(dtype=float)) if len(tail_5y) >= 2 else None
-        calmar_3y = metrics.calmar(s, years=3)
+            r1 = r3 = r5 = worst_fall = calmar_3y = None
 
         records.append(
             {
-                "fund_id": fid,
+                "fund_id": frow_id,
                 "ret_1y_ann": r1,
                 "ret_3y_ann": r3,
                 "ret_5y_ann": r5,
@@ -298,22 +420,32 @@ def load_macro_sip_inflows(con: sqlite3.Connection) -> pd.DataFrame:
 
 def load_data_quality_report(con: sqlite3.Connection, stale_days: int = 5) -> dict[str, Any]:
     """Compute automated completeness, freshness, foreign-key integrity, and scheme anomaly audit."""
+    db_file = _db_file_id(con)
+    ver = f"{data_version(con)}:{stale_days}" if db_file is not None else None
+    if db_file is not None and ver is not None:
+        with _MEM_CACHE_LOCK:
+            hit = _DQ_MEM_CACHE.get((db_file, ver, stale_days))
+        if hit is not None:
+            return {**hit, "issues_df": hit["issues_df"].copy()}
+
     max_nav_date = con.execute("SELECT MAX(nav_date) FROM nav_history").fetchone()[0]
-    summary_df = pd.read_sql(
+    funds_df = pd.read_sql(
         """
-        SELECT f.fund_id, f.scheme_code, f.scheme_name, f.amc, f.category, f.plan,
-               f.launch_date, f.expense_ratio, f.aum_cr, f.benchmark,
-               COALESCE(f.is_active, 1) AS is_active,
-               COALESCE(f.hold_out, 0) AS hold_out,
-               MAX(n.nav_date) AS last_nav_date,
-               COUNT(n.nav_date) AS nav_rows
-        FROM funds f
-        LEFT JOIN nav_history n USING (fund_id)
-        GROUP BY f.fund_id
-        ORDER BY f.scheme_name
+        SELECT fund_id, scheme_code, scheme_name, amc, category, plan,
+               launch_date, expense_ratio, aum_cr, benchmark,
+               COALESCE(is_active, 1) AS is_active,
+               COALESCE(hold_out, 0) AS hold_out
+        FROM funds
+        ORDER BY scheme_name
         """,
         con,
     )
+    nav_agg = pd.read_sql(
+        "SELECT fund_id, MAX(nav_date) AS last_nav_date, COUNT(*) AS nav_rows FROM nav_history GROUP BY fund_id",
+        con,
+    )
+    summary_df = funds_df.merge(nav_agg, on="fund_id", how="left")
+    summary_df["nav_rows"] = summary_df["nav_rows"].fillna(0).astype(int)
     meta_cols = ("category", "amc", "plan", "launch_date", "expense_ratio", "aum_cr", "benchmark")
     total_funds = len(summary_df)
     fk_violations = len(db.check_integrity(con))
@@ -374,7 +506,7 @@ def load_data_quality_report(con: sqlite3.Connection, stale_days: int = 5) -> di
         .sort_values(["lag_days", "nav_rows"], ascending=[False, True], na_position="first")
         .reset_index(drop=True)
     )
-    return {
+    out = {
         "total_funds": total_funds,
         "active_funds": active_funds,
         "held_out_funds": held_out_funds,
@@ -387,3 +519,9 @@ def load_data_quality_report(con: sqlite3.Connection, stale_days: int = 5) -> di
         "fk_violations": fk_violations,
         "issues_df": issues_df,
     }
+    if db_file is not None and ver is not None:
+        with _MEM_CACHE_LOCK:
+            if len(_DQ_MEM_CACHE) >= 4:
+                _DQ_MEM_CACHE.clear()
+            _DQ_MEM_CACHE[(db_file, ver, stale_days)] = {**out, "issues_df": issues_df.copy()}
+    return out

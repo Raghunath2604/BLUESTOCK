@@ -93,10 +93,16 @@ def _fetch_mfapi_scheme(code: str, force: bool = False) -> pd.DataFrame:
         payload = json.loads(cache_path.read_text(encoding="utf-8"))
     else:
         url = f"https://api.mfapi.in/mf/{code}"
-        raw = ingest.http_get_bytes(url, timeout=25, retries=3).decode("utf-8", errors="ignore")
-        payload = json.loads(raw)
-        if payload.get("status") == "SUCCESS" and payload.get("data"):
-            cache_path.write_text(raw, encoding="utf-8")
+        try:
+            raw = ingest.http_get_bytes(url, timeout=25, retries=3).decode("utf-8", errors="ignore")
+            payload = json.loads(raw)
+            if payload.get("status") == "SUCCESS" and payload.get("data"):
+                cache_path.write_text(raw, encoding="utf-8")
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError, ValueError):
+            if cache_path.exists():
+                payload = json.loads(cache_path.read_text(encoding="utf-8"))
+            else:
+                raise
 
     rows = payload.get("data") or []
     if not rows:
@@ -145,7 +151,7 @@ def build_real_universe(per_cat_limit: int = 16, include_young: int = 6, force: 
     merged = (
         growth[["scheme_code", "scheme_name", "plan", "amc"]]
         .merge(
-            master[["scheme_code", "AMC", "Scheme Name", "Scheme Category", "launch_dt", "closure_dt"]],
+            master[["scheme_code", "AMC", "Scheme Name", "Scheme Type", "Scheme Category", "launch_dt", "closure_dt"]],
             on="scheme_code",
             how="inner",
         )
@@ -179,12 +185,17 @@ def build_real_universe(per_cat_limit: int = 16, include_young: int = 6, force: 
     selected = pd.concat([selected_mature, selected_young], ignore_index=True).drop_duplicates("scheme_code")
     selected["benchmark"] = selected["cat_clean"].map(_default_benchmark)
     selected["launch_date"] = selected["launch_dt"].dt.strftime("%Y-%m-%d")
-    selected["closure_date"] = np.where(
-        selected["closure_dt"].notna() & (selected["closure_dt"] != selected["launch_dt"]),
-        selected["closure_dt"].dt.strftime("%Y-%m-%d"),
-        None,
+    # AMFI Scheme Master stores NFO offer closing dates in `Closure Date` for open-ended schemes;
+    # treat a scheme as closed only if it is actually Close-Ended / matured past its NFO window and absent from live NAVAll.
+    live_codes = set(growth["scheme_code"].astype(str).str.strip())
+    is_closed = (
+        selected["Scheme Type"].fillna("").str.lower().str.contains("close")
+        & selected["closure_dt"].notna()
+        & (selected["closure_dt"] < pd.Timestamp.today().normalize())
+        & (~selected["scheme_code"].isin(live_codes))
     )
-    selected["is_active"] = selected["closure_date"].isna().astype(int)
+    selected["closure_date"] = np.where(is_closed, selected["closure_dt"].dt.strftime("%Y-%m-%d"), None)
+    selected["is_active"] = (~is_closed).astype(int)
     return selected[
         [
             "scheme_code",
@@ -205,7 +216,7 @@ def build_real_universe(per_cat_limit: int = 16, include_young: int = 6, force: 
 def main(
     db_path: str | None = None,
     per_cat_limit: int = 16,
-    max_workers: int = 8,
+    max_workers: int = 4,
     force: bool = False,
     macro_sip_csv: str | None = None,
 ) -> dict:
@@ -280,7 +291,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Fetch real Indian mutual fund datasets via CLI")
     parser.add_argument("--db", default=None, help="Target SQLite database path")
     parser.add_argument("--per-cat", type=int, default=16, help="Max mature schemes per SEBI category")
-    parser.add_argument("--workers", type=int, default=8, help="Concurrent download workers")
+    parser.add_argument("--workers", type=int, default=4, help="Concurrent download workers")
     parser.add_argument("--force", action="store_true", help="Re-download cached raw files")
     parser.add_argument("--macro-sip-csv", default=None, help="Optional AMFI monthly SIP inflows CSV path")
     args = parser.parse_args()

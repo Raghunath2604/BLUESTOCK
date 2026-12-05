@@ -26,6 +26,7 @@ from sklearn.metrics import (
 )
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
+from threadpoolctl import threadpool_limits
 
 from .features import FEATURE_COLUMNS
 from .logging_utils import get_logger
@@ -56,6 +57,8 @@ def walk_forward_splits(
 
 def make_pipeline(rf_cfg: dict[str, Any], seed: int = 42) -> Pipeline:
     """Create the scikit-learn median-imputer + scaler + balanced Random Forest pipeline."""
+    params = dict(rf_cfg or {})
+    n_jobs = int(params.pop("n_jobs", 1))
     return Pipeline(
         [
             ("impute", SimpleImputer(strategy="median")),
@@ -64,9 +67,9 @@ def make_pipeline(rf_cfg: dict[str, Any], seed: int = 42) -> Pipeline:
                 "rf",
                 RandomForestClassifier(
                     class_weight="balanced_subsample",
-                    n_jobs=-1,
+                    n_jobs=n_jobs,
                     random_state=seed,
-                    **rf_cfg,
+                    **params,
                 ),
             ),
         ]
@@ -229,33 +232,34 @@ def random_search_rf(
         raise ValueError("not enough history for the requested folds, horizon and embargo")
 
     results = []
-    for idx, params in enumerate(candidates):
-        fold_bal, fold_auc = [], []
-        for tr, te in splits:
-            a, b = df[df["asof_date"].isin(tr)], df[df["asof_date"].isin(te)]
-            pipe = make_pipeline(params, seed=seed).fit(a[feat_cols], a["label"])
-            p = pipe.predict_proba(b[feat_cols])[:, 1]
-            m = _score_predictions(b["label"], p)
-            fold_bal.append(m["balanced_acc"])
-            fold_auc.append(m["auc"])
-        results.append(
-            {
-                "candidate": idx,
-                "model_family": "random_forest",
-                **params,
-                "mean_balanced_acc": float(np.mean(fold_bal)),
-                "se_balanced_acc": float(np.std(fold_bal, ddof=1) / np.sqrt(len(fold_bal))) if len(fold_bal) > 1 else 0.0,
-                "mean_auc": float(np.mean(fold_auc)),
-            }
-        )
-        _logger.info(
-            "Tune RF h=%d cand=%d/%d bal_acc=%.4f auc=%.4f",
-            horizon,
-            idx + 1,
-            len(candidates),
-            results[-1]["mean_balanced_acc"],
-            results[-1]["mean_auc"],
-        )
+    with threadpool_limits(limits=1):
+        for idx, params in enumerate(candidates):
+            fold_bal, fold_auc = [], []
+            for tr, te in splits:
+                a, b = df[df["asof_date"].isin(tr)], df[df["asof_date"].isin(te)]
+                pipe = make_pipeline(params, seed=seed).fit(a[feat_cols], a["label"])
+                p = pipe.predict_proba(b[feat_cols])[:, 1]
+                m = _score_predictions(b["label"], p)
+                fold_bal.append(m["balanced_acc"])
+                fold_auc.append(m["auc"])
+            results.append(
+                {
+                    "candidate": idx,
+                    "model_family": "random_forest",
+                    **params,
+                    "mean_balanced_acc": float(np.mean(fold_bal)),
+                    "se_balanced_acc": float(np.std(fold_bal, ddof=1) / np.sqrt(len(fold_bal))) if len(fold_bal) > 1 else 0.0,
+                    "mean_auc": float(np.mean(fold_auc)),
+                }
+            )
+            _logger.info(
+                "Tune RF h=%d cand=%d/%d bal_acc=%.4f auc=%.4f",
+                horizon,
+                idx + 1,
+                len(candidates),
+                results[-1]["mean_balanced_acc"],
+                results[-1]["mean_auc"],
+            )
 
     search_df = pd.DataFrame(results).sort_values(["mean_balanced_acc", "mean_auc"], ascending=False).reset_index(drop=True)
     best_row = search_df.iloc[0]
@@ -312,33 +316,34 @@ def random_search_gb(
         raise ValueError("not enough history for the requested folds, horizon and embargo")
 
     results = []
-    for idx, params in enumerate(candidates):
-        fold_bal, fold_auc = [], []
-        for tr, te in splits:
-            a, b = df[df["asof_date"].isin(tr)], df[df["asof_date"].isin(te)]
-            pipe = make_gb_pipeline(params, seed=seed).fit(a[feat_cols], a["label"])
-            p = pipe.predict_proba(b[feat_cols])[:, 1]
-            m = _score_predictions(b["label"], p)
-            fold_bal.append(m["balanced_acc"])
-            fold_auc.append(m["auc"])
-        results.append(
-            {
-                "candidate": idx,
-                "model_family": "hist_gradient_boosting",
-                **params,
-                "mean_balanced_acc": float(np.mean(fold_bal)),
-                "se_balanced_acc": float(np.std(fold_bal, ddof=1) / np.sqrt(len(fold_bal))) if len(fold_bal) > 1 else 0.0,
-                "mean_auc": float(np.mean(fold_auc)),
-            }
-        )
-        _logger.info(
-            "Tune GB h=%d cand=%d/%d bal_acc=%.4f auc=%.4f",
-            horizon,
-            idx + 1,
-            len(candidates),
-            results[-1]["mean_balanced_acc"],
-            results[-1]["mean_auc"],
-        )
+    with threadpool_limits(limits=1):
+        for idx, params in enumerate(candidates):
+            fold_bal, fold_auc = [], []
+            for tr, te in splits:
+                a, b = df[df["asof_date"].isin(tr)], df[df["asof_date"].isin(te)]
+                pipe = make_gb_pipeline(params, seed=seed).fit(a[feat_cols], a["label"])
+                p = pipe.predict_proba(b[feat_cols])[:, 1]
+                m = _score_predictions(b["label"], p)
+                fold_bal.append(m["balanced_acc"])
+                fold_auc.append(m["auc"])
+            results.append(
+                {
+                    "candidate": idx,
+                    "model_family": "hist_gradient_boosting",
+                    **params,
+                    "mean_balanced_acc": float(np.mean(fold_bal)),
+                    "se_balanced_acc": float(np.std(fold_bal, ddof=1) / np.sqrt(len(fold_bal))) if len(fold_bal) > 1 else 0.0,
+                    "mean_auc": float(np.mean(fold_auc)),
+                }
+            )
+            _logger.info(
+                "Tune GB h=%d cand=%d/%d bal_acc=%.4f auc=%.4f",
+                horizon,
+                idx + 1,
+                len(candidates),
+                results[-1]["mean_balanced_acc"],
+                results[-1]["mean_auc"],
+            )
 
     search_df = pd.DataFrame(results).sort_values(["mean_balanced_acc", "mean_auc"], ascending=False).reset_index(drop=True)
     best_row = search_df.iloc[0]
@@ -641,26 +646,27 @@ def evaluate(
     oof_rf_p: list[np.ndarray] = []
     oof_gb_p: list[np.ndarray] = []
 
-    for k, (tr, te) in enumerate(splits):
-        a, b = df[df["asof_date"].isin(tr)], df[df["asof_date"].isin(te)]
-        rf_pipe = make_pipeline(rf_params).fit(a[feat_cols], a["label"])
-        p_rf = rf_pipe.predict_proba(b[feat_cols])[:, 1]
-        rf_m = _score_predictions(b["label"], p_rf)
-        rf_fold_rows.append({"fold": k, "train_n": len(a), "test_n": len(b), **rf_m})
+    with threadpool_limits(limits=1):
+        for k, (tr, te) in enumerate(splits):
+            a, b = df[df["asof_date"].isin(tr)], df[df["asof_date"].isin(te)]
+            rf_pipe = make_pipeline(rf_params).fit(a[feat_cols], a["label"])
+            p_rf = rf_pipe.predict_proba(b[feat_cols])[:, 1]
+            rf_m = _score_predictions(b["label"], p_rf)
+            rf_fold_rows.append({"fold": k, "train_n": len(a), "test_n": len(b), **rf_m})
 
-        oof_y.append(b["label"].to_numpy(dtype=int))
-        oof_rf_p.append(p_rf)
+            oof_y.append(b["label"].to_numpy(dtype=int))
+            oof_rf_p.append(p_rf)
 
-        if compare_gb:
-            gb_pipe = make_gb_pipeline(gb_params).fit(a[feat_cols], a["label"])
-            p_gb = gb_pipe.predict_proba(b[feat_cols])[:, 1]
-            gb_m = _score_predictions(b["label"], p_gb)
-            gb_fold_rows.append({"fold": k, "train_n": len(a), "test_n": len(b), **gb_m})
-            oof_gb_p.append(p_gb)
+            if compare_gb:
+                gb_pipe = make_gb_pipeline(gb_params).fit(a[feat_cols], a["label"])
+                p_gb = gb_pipe.predict_proba(b[feat_cols])[:, 1]
+                gb_m = _score_predictions(b["label"], p_gb)
+                gb_fold_rows.append({"fold": k, "train_n": len(a), "test_n": len(b), **gb_m})
+                oof_gb_p.append(p_gb)
 
-        base_m = _evaluate_fold_baselines(a, b, feat_cols)
-        for b_name, b_vals in base_m.items():
-            baseline_rows.append({"fold": k, "model": b_name, **b_vals})
+            base_m = _evaluate_fold_baselines(a, b, feat_cols)
+            for b_name, b_vals in base_m.items():
+                baseline_rows.append({"fold": k, "model": b_name, **b_vals})
 
     rf_agg = _agg_model_metrics(rf_fold_rows, "random_forest")
     gb_agg = _agg_model_metrics(gb_fold_rows, "hist_gradient_boosting") if compare_gb and gb_fold_rows else None
@@ -716,14 +722,15 @@ def evaluate(
     # Validation-fold permutation feature importances on untouched final walk-forward fold
     tr_last, te_last = splits[-1]
     a_last, b_last = df[df["asof_date"].isin(tr_last)], df[df["asof_date"].isin(te_last)]
-    val_pipe = (
-        make_gb_pipeline(gb_params) if selected_family == "hist_gradient_boosting" else make_pipeline(rf_params)
-    ).fit(a_last[feat_cols], a_last["label"])
-    feature_importances = compute_permutation_importances(val_pipe, b_last[feat_cols], b_last["label"], feat_cols)
+    with threadpool_limits(limits=1):
+        val_pipe = (
+            make_gb_pipeline(gb_params) if selected_family == "hist_gradient_boosting" else make_pipeline(rf_params)
+        ).fit(a_last[feat_cols], a_last["label"])
+        feature_importances = compute_permutation_importances(val_pipe, b_last[feat_cols], b_last["label"], feat_cols)
 
-    final = (
-        make_gb_pipeline(gb_params) if selected_family == "hist_gradient_boosting" else make_pipeline(rf_params)
-    ).fit(df[feat_cols], df["label"])
+        final = (
+            make_gb_pipeline(gb_params) if selected_family == "hist_gradient_boosting" else make_pipeline(rf_params)
+        ).fit(df[feat_cols], df["label"])
 
     feat_stats: dict[str, dict[str, float]] = {}
     for col in feat_cols:
@@ -884,7 +891,19 @@ def evaluate(
                 search_df.to_csv(search_path, index=False)
                 mlflow.log_artifact(str(search_path))
 
-            mlflow.sklearn.log_model(final, name="model", serialization_format="cloudpickle")
+            import sklearn
+
+            mlflow.sklearn.log_model(
+                final,
+                name="model",
+                serialization_format="cloudpickle",
+                pip_requirements=[
+                    f"scikit-learn=={sklearn.__version__}",
+                    f"numpy=={np.__version__}",
+                    f"pandas=={pd.__version__}",
+                    f"joblib=={joblib.__version__}",
+                ],
+            )
             model_uri = f"runs:/{run.info.run_id}/model"
             try:
                 mv = mlflow.register_model(model_uri, reg_name)

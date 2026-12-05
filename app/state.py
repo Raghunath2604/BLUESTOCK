@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import joblib
@@ -141,17 +142,29 @@ def get_champion_and_runs(horizon_m: int = 36, store_stamp: str = "") -> tuple[d
     return data.load_champion_meta(horizon_m), data.load_model_runs(horizon_m)
 
 
+@st.cache_resource
+def _load_champion_model_cached(model_path: str, mtime_ns: int):
+    _ = mtime_ns
+    model = joblib.load(model_path)
+    predict._force_single_job(model)
+    return model
+
+
+@st.cache_data(show_spinner=False)
 def compute_fund_drivers_for_row(fund_id: int, horizon_m: int = 36, db_path: str = "data/bluestock.db", version: str = "") -> list[dict[str, Any]]:
     """Load champion model and compute feature perturbation drivers for one fund."""
     champ = data.load_champion_meta(horizon_m)
-    if not champ:
+    if not champ or not champ.get("model_path"):
+        return []
+    m_path = Path(str(champ["model_path"]))
+    if not m_path.exists():
         return []
     feats = get_features_df(db_path, version)
     row = feats[feats["fund_id"] == int(fund_id)]
     if row.empty:
         return []
     try:
-        model = joblib.load(champ["model_path"])
+        model = _load_champion_model_cached(str(m_path), m_path.stat().st_mtime_ns)
         return predict.explain_fund_drivers(model, row.iloc[[0]], champ.get("feature_stats"))
     except (OSError, KeyError, ValueError):
         return []
