@@ -271,6 +271,26 @@ def test_http_retry_empty_upload_guards_and_data_quality_report(monkeypatch):
         assert dq["fk_violations"] == 0
         assert dq["fresh_pct"] == 50.0
         assert "expense_ratio" in dq["issues_df"].iloc[0]["missing_fields"]
+
+        # Re-ingesting a scheme as active (is_active=1) clears prior stale closure_date
+        ingest.load_fund_master(
+            con,
+            pd.DataFrame(
+                [
+                    {"scheme_code": "101", "scheme_name": "Fresh Fund", "category": "Flexi cap", "plan": "Direct", "closure_date": "2018-01-10", "is_active": 0},
+                ]
+            ),
+        )
+        assert con.execute("SELECT is_active, closure_date FROM funds WHERE scheme_code='101'").fetchone() == (0, "2018-01-10")
+        ingest.load_fund_master(
+            con,
+            pd.DataFrame(
+                [
+                    {"scheme_code": "101", "scheme_name": "Fresh Fund", "category": "Flexi cap", "plan": "Direct", "closure_date": None, "is_active": 1},
+                ]
+            ),
+        )
+        assert con.execute("SELECT is_active, closure_date FROM funds WHERE scheme_code='101'").fetchone() == (1, None)
     finally:
         con.close()
 

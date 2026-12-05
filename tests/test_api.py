@@ -125,6 +125,7 @@ def test_api_end_to_end_endpoints_and_validation(tmp_path, monkeypatch):
     st_o, body_o = _asgi_request(fast, "GET", "/api/overview", "horizon=36")
     assert st_o == 200
     assert len(body_o["top_picks"]) == 3
+    assert body_o["top_picks"][0]["scheme_code"] in {"101", "102", "103"}
     assert len(body_o["benchmarks"]) == 1
     assert len(body_o["macro_sip"]) == 1
 
@@ -152,6 +153,7 @@ def test_api_end_to_end_endpoints_and_validation(tmp_path, monkeypatch):
         payload={"fund_ids": all_ids, "objective": "risk_parity", "w_min": 0.05, "w_max": 0.60, "step_up": 0.10, "scenario": "crash"},
     )
     assert st_opt == 200 and body_opt["solved"] is True
+    assert body_opt["allocations"][0]["plan"] == "Direct"
     assert sum(a["weight"] for a in body_opt["allocations"]) == pytest.approx(1.0, abs=1e-4)
     assert len(body_opt["simulation"]["scenarios"]) == 4
 
@@ -172,7 +174,7 @@ def test_api_end_to_end_endpoints_and_validation(tmp_path, monkeypatch):
     assert st_sip == 200 and body_sip["required_monthly_sip"] > 0 and len(body_sip["schedule"]) == 15
 
     st_cmp, body_cmp = _asgi_request(fast, "GET", "/api/compare", f"ids={all_ids[0]},{all_ids[1]}&horizon=36&months=0")
-    assert st_cmp == 200 and len(body_cmp["funds"]) == 2 and len(body_cmp["correlation"]) == 2
+    assert st_cmp == 200 and len(body_cmp["funds"]) == 2 and body_cmp["funds"][0]["plan"] == "Direct" and len(body_cmp["correlation"]) == 2
 
     st_ai, body_ai = _asgi_request(
         fast,
@@ -196,7 +198,7 @@ def test_api_end_to_end_endpoints_and_validation(tmp_path, monkeypatch):
         "/api/ai/ask",
         payload={"question": "Compare Alpha Flexi Cap vs Beta Mid Cap", "horizon": 36},
     )
-    assert st_ai3 == 200 and body_ai3["intent"] == "fund_compare"
+    assert st_ai3 == 200 and body_ai3["intent"] == "fund_compare" and "(Direct)" in body_ai3["headline"]
 
     st_ai4, body_ai4 = _asgi_request(
         fast,
