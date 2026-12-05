@@ -251,6 +251,7 @@ def create_app() -> FastAPI:
                 top_picks.append(
                     {
                         "fund_id": int(r["fund_id"]),
+                        "scheme_code": r.get("scheme_code"),
                         "scheme_name": r["scheme_name"],
                         "category": r.get("category") or "Uncategorised",
                         "plan": r.get("plan") or "Direct",
@@ -521,6 +522,7 @@ def create_app() -> FastAPI:
         r_mat = r_df.values
         scr_idx = scr.set_index("fund_id")
         names = [str(scr_idx.at[i, "scheme_name"]) if i in scr_idx.index else f"Fund {i}" for i in ordered_ids]
+        plans = [str(scr_idx.at[i, "plan"] or "Direct") if i in scr_idx.index else "Direct" for i in ordered_ids]
         cats = [str(scr_idx.at[i, "category"] or "Uncategorised") if i in scr_idx.index else "Uncategorised" for i in ordered_ids]
         ters = [float(scr_idx.at[i, "expense_ratio"]) if i in scr_idx.index and pd.notna(scr_idx.at[i, "expense_ratio"]) else 0.0 for i in ordered_ids]
         loads = [float(scr_idx.at[i, "exit_load_pct"]) if i in scr_idx.index and "exit_load_pct" in scr_idx.columns and pd.notna(scr_idx.at[i, "exit_load_pct"]) else 0.0 for i in ordered_ids]
@@ -615,13 +617,14 @@ def create_app() -> FastAPI:
             {
                 "fund_id": fid,
                 "scheme_name": nm,
+                "plan": pl,
                 "category": cat,
                 "weight": float(wt),
                 "equal_weight": float(we),
                 "risk_share": float(rc),
             }
-            for fid, nm, cat, wt, we, rc in zip(
-                ordered_ids, names, cats, w_opt, w_eq, div_opt["risk_contributions"]
+            for fid, nm, pl, cat, wt, we, rc in zip(
+                ordered_ids, names, plans, cats, w_opt, w_eq, div_opt["risk_contributions"]
             )
         ]
 
@@ -741,6 +744,7 @@ def create_app() -> FastAPI:
                 {
                     "fund_id": fid,
                     "scheme_name": r["scheme_name"],
+                    "plan": r.get("plan") or "Direct",
                     "category": r.get("category") or "Uncategorised",
                     "rank": int(r["rank"]) if pd.notna(r.get("rank")) else None,
                     "prob_outperform": r.get("prob_outperform"),

@@ -109,7 +109,9 @@ export function FundComparisonSection({
                   }}
                 >
                   <span style={{ width: 8, height: 8, borderRadius: 99, background: color }} />
-                  <span>{shortenSchemeName(f?.scheme_name ?? `Fund #${id}`, 28)}</span>
+                  <span>
+                    {shortenSchemeName(f?.scheme_name ?? `Fund #${id}`, 24)} ({f?.plan === "Regular" ? "Reg" : "Dir"})
+                  </span>
                   {compareIds.length > 2 && (
                     <button
                       type="button"
@@ -147,7 +149,7 @@ export function FundComparisonSection({
                 <option value="">+ Add scheme ({compareIds.length}/4)</option>
                 {availableToAdd.slice(0, 60).map((f) => (
                   <option key={f.fund_id} value={f.fund_id}>
-                    #{f.rank ?? "—"} {shortenSchemeName(f.scheme_name, 30)} ({f.category})
+                    #{f.rank ?? "—"} {shortenSchemeName(f.scheme_name, 26)} [{f.plan || "Direct"}] ({f.category})
                   </option>
                 ))}
               </select>
@@ -216,7 +218,10 @@ export function FundComparisonSection({
                           marginRight: 7,
                         }}
                       />
-                      {shortenSchemeName(row.scheme_name, 32)}
+                      {shortenSchemeName(row.scheme_name, 28)}{" "}
+                      <span style={{ fontSize: 10.5, color: row.plan === "Direct" ? "var(--gain)" : "var(--muted)" }}>
+                        ({row.plan || "Direct"})
+                      </span>
                     </td>
                     <td>{row.category}</td>
                     <td className="font-mono-num">

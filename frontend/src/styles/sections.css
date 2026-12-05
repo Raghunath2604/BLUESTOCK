@@ -655,7 +655,8 @@
 .bs-ai-messages {
   flex: 1;
   overflow-y: auto;
-  padding: 14px;
+  padding: 14px 14px 24px 14px;
+  scroll-padding-bottom: 24px;
   display: flex;
   flex-direction: column;
   gap: 12px;

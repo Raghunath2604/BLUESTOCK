@@ -225,7 +225,7 @@ export function HeroSection({
                   Live Model Ranking · {horizon}m Horizon
                 </div>
                 <div style={{ fontSize: 17, fontWeight: 700, marginTop: 2 }}>
-                  Top Walk-Forward Ranked Direct Growth Schemes
+                  Top Walk-Forward Ranked AMFI Growth Schemes
                 </div>
               </div>
               <span
@@ -248,7 +248,7 @@ export function HeroSection({
                   <thead>
                     <tr>
                       <th>#</th>
-                      <th>Scheme (Direct Growth)</th>
+                      <th>Scheme (Plan)</th>
                       <th>Category</th>
                       <th>Outperform</th>
                       <th>3Y CAGR</th>
@@ -262,7 +262,19 @@ export function HeroSection({
                           {f.rank ?? "—"}
                         </td>
                         <td style={{ fontWeight: 600 }}>
-                          {shortenSchemeName(f.scheme_name, 34)}
+                          <span>{shortenSchemeName(f.scheme_name, 30)}</span>{" "}
+                          <span
+                            className="bs-pill"
+                            style={{
+                              marginLeft: 6,
+                              background: f.plan === "Direct" ? "#e3f5f1" : "#f1f5fb",
+                              color: f.plan === "Direct" ? "#0d826f" : "#475569",
+                              fontSize: 10,
+                              padding: "1px 6px",
+                            }}
+                          >
+                            {f.plan || "Direct"}
+                          </span>
                         </td>
                         <td>
                           <span

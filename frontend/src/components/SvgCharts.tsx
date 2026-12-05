@@ -105,7 +105,10 @@ export function RebasedDualCurve({
       : "";
 
   const fmtTick = (v: number) => {
-    if (mode === "lumpsum") return formatInr(v, true);
+    if (mode === "lumpsum") {
+      if (maxRaw >= 150000) return `₹${(v / 1e5).toFixed(1)} L`;
+      return formatInr(v, true);
+    }
     if (mode === "nav") return `₹${v >= 100 ? Math.round(v) : v.toFixed(1)}`;
     if (mode === "drawdown") return `${v.toFixed(1)}%`;
     return Math.round(v).toString();

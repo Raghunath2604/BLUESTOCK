@@ -179,6 +179,24 @@ def export_snapshot(
             risk_sum = metrics.fund_risk_summary(f_ser, b_ser, rf=cfg.risk_free_rate)
             bt_sum, _ = sip.historical_sip_backtest(f_ser, monthly_amount=15000.0)
             fund_curve = _downsample_rebased(f_ser, months=0, max_points=180)
+            tail_ser = f_ser.tail(26)
+            bm_tail = b_ser.reindex(tail_ser.index).ffill() if b_ser is not None and not tail_ser.empty else None
+            recent_daily: list[dict[str, Any]] = []
+            if len(tail_ser) >= 2:
+                prev_vals = tail_ser.shift(1)
+                for idx_d, nav_v in tail_ser.iloc[1:].items():
+                    prev_v = prev_vals.loc[idx_d]
+                    dpct = (float(nav_v) / float(prev_v) - 1.0) if (pd.notna(prev_v) and float(prev_v) > 0) else None
+                    bm_v = float(bm_tail.loc[idx_d]) if (bm_tail is not None and pd.notna(bm_tail.loc[idx_d])) else None
+                    recent_daily.append(
+                        {
+                            "date": idx_d.strftime("%Y-%m-%d"),
+                            "nav": round(float(nav_v), 4),
+                            "daily_pct": round(dpct, 6) if dpct is not None else None,
+                            "bm_close": round(bm_v, 2) if bm_v is not None else None,
+                        }
+                    )
+                recent_daily.reverse()
             bm_curve: list[dict[str, Any]] = []
             if b_ser is not None and not f_ser.empty:
                 b_al = b_ser.reindex(f_ser.index).ffill().dropna()
@@ -241,6 +259,7 @@ def export_snapshot(
                     "total_daily_rows": len(f_ser),
                     "fund_curve": fund_curve,
                     "benchmark_curve": bm_curve,
+                    "recent_daily_navs": recent_daily,
                     "historical_sip_backtest": bt_sum.to_dict("records") if not bt_sum.empty else [],
                     "horizons": preds_by_h,
                 }
@@ -260,7 +279,7 @@ def export_snapshot(
 
         payload = _clean_json_val(
             {
-                "generated_at": pd.Timestamp.utcnow().isoformat()[:19] + "Z",
+                "generated_at": pd.Timestamp.now("UTC").isoformat()[:19] + "Z",
                 "risk_free_rate": cfg.risk_free_rate,
                 "shrink_mu": float(cfg.optimiser["shrink_mu"]),
                 "max_nav_date": status.get("max_nav_date"),

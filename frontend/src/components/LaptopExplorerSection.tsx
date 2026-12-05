@@ -52,6 +52,7 @@ export function LaptopExplorerSection({
 }: LaptopExplorerSectionProps) {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All");
+  const [planFilter, setPlanFilter] = useState<"All" | "Direct" | "Regular">("All");
   const [sortBy, setSortBy] = useState<SortKey>("rank");
   const [scaleMode, setScaleMode] = useState<ChartScaleMode>("lumpsum");
   const [activeTab, setActiveTab] = useState<WorkstationTab>("metrics");
@@ -61,7 +62,7 @@ export function LaptopExplorerSection({
     if (listRef.current) {
       listRef.current.scrollTop = 0;
     }
-  }, [sortBy, category, search]);
+  }, [sortBy, category, planFilter, search]);
 
   const handleExportCurveCsv = () => {
     const rows = fundDetail?.fund_curve ?? [];
@@ -85,13 +86,15 @@ export function LaptopExplorerSection({
   const filteredFunds = funds
     .filter((f) => {
       const matchCat = category === "All" || f.category === category;
+      const matchPlan = planFilter === "All" || (f.plan || "Direct") === planFilter;
       const q = search.trim().toLowerCase();
       const matchQ =
         !q ||
         f.scheme_name.toLowerCase().includes(q) ||
         (f.amc ?? "").toLowerCase().includes(q) ||
-        f.category.toLowerCase().includes(q);
-      return matchCat && matchQ;
+        f.category.toLowerCase().includes(q) ||
+        (f.plan ?? "").toLowerCase().includes(q);
+      return matchCat && matchPlan && matchQ;
     })
     .sort((a, b) => {
       if (sortBy === "ret_3y") return (b.ret_3y_ann ?? -99) - (a.ret_3y_ann ?? -99);
@@ -133,8 +136,9 @@ export function LaptopExplorerSection({
             </span>
           </h2>
           <p className="bs-section-lead">
-            Inspect all {funds.length} Direct Growth schemes in SQLite, scrub across real historical
-            dates and Rupee NAVs from 6 months to MAX inception history, and audit realized SIP XIRRs.
+            Inspect all {funds.length} AMFI Growth schemes (Direct &amp; Regular plans) in SQLite,
+            scrub across real historical dates and Rupee NAVs from 6 months to MAX inception history,
+            and audit realized SIP XIRRs.
           </p>
         </div>
 
@@ -236,6 +240,29 @@ export function LaptopExplorerSection({
                   </div>
                 </div>
 
+                <div className="bs-tab-group" role="group" aria-label="Filter plan type" style={{ width: "100%", justifyContent: "space-between", marginBottom: 10 }}>
+                  {(["All", "Direct", "Regular"] as const).map((pl) => {
+                    const active = planFilter === pl;
+                    return (
+                      <button
+                        key={pl}
+                        type="button"
+                        onClick={() => setPlanFilter(pl)}
+                        className="bs-tab-btn"
+                        style={{
+                          flex: 1,
+                          padding: "4px 6px",
+                          fontSize: 11.5,
+                          background: active ? "var(--cobalt)" : "transparent",
+                          color: active ? "#ffffff" : "#475569",
+                        }}
+                      >
+                        {pl === "All" ? "All Plans" : `${pl} Plan`}
+                      </button>
+                    );
+                  })}
+                </div>
+
                 <div ref={listRef} className="bs-fund-list">
                   {filteredFunds.map((f) => {
                     const isSel = f.fund_id === selectedSummary?.fund_id;
@@ -285,7 +312,12 @@ export function LaptopExplorerSection({
                             marginTop: 4,
                           }}
                         >
-                          <span>{f.category}</span>
+                          <span>
+                            <strong style={{ color: f.plan === "Direct" ? "var(--gain)" : "var(--ink)" }}>
+                              {f.plan || "Direct"}
+                            </strong>{" "}
+                            · {f.category}
+                          </span>
                           <span className="font-mono-num" style={{ color: (f.ret_3y_ann ?? 0) >= 0 ? "var(--gain)" : "var(--loss)", fontWeight: 600 }}>
                             {formatPct(f.ret_3y_ann, 1, true)} 3Y
                           </span>
@@ -321,6 +353,15 @@ export function LaptopExplorerSection({
                           style={{ background: "#eef3ff", color: "var(--cobalt)" }}
                         >
                           {selectedSummary?.category ?? "Equity"}
+                        </span>
+                        <span
+                          className="bs-pill"
+                          style={{
+                            background: selectedSummary?.plan === "Direct" ? "#e3f5f1" : "#f1f5fb",
+                            color: selectedSummary?.plan === "Direct" ? "#0d826f" : "#334155",
+                          }}
+                        >
+                          {selectedSummary?.plan ?? "Direct"} Plan
                         </span>
                         {(fundDetail?.scheme_code || selectedSummary?.scheme_code) && (
                           <span
@@ -652,7 +693,7 @@ export function LaptopExplorerSection({
                         <thead>
                           <tr>
                             <th>NAV Date</th>
-                            <th>Direct Growth NAV</th>
+                            <th>{selectedSummary?.plan ?? "Scheme"} Growth NAV</th>
                             <th>Daily Change</th>
                             <th>{bmName} Close</th>
                           </tr>

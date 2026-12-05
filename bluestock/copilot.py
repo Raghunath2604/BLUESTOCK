@@ -206,19 +206,22 @@ def _match_funds_in_text(text: str, funds: list[dict[str, Any]]) -> list[dict[st
         spec_tokens = [t for t in tokens if len(t) >= 3 and t not in _GENERIC_CAT_WORDS]
         if not spec_tokens:
             continue
-        scored: list[tuple[int, int, dict[str, Any]]] = []
+        want_reg = "regular" in clause
+        scored: list[tuple[int, int, int, dict[str, Any]]] = []
         for f in funds:
             name = str(f.get("scheme_name") or "").lower()
             amc = str(f.get("amc") or "").lower()
             cat = str(f.get("category") or "").lower()
+            plan_str = str(f.get("plan") or "Direct").lower()
             if not any((t in name or t in amc) for t in spec_tokens):
                 continue
             hits = sum(3 if t in name else (2 if t in amc else (1 if t in cat else 0)) for t in tokens)
             if hits >= 3:
-                scored.append((hits, -(f.get("rank") or 9999), f))
-        scored.sort(key=lambda x: (-x[0], -x[1]))
+                plan_match = 1 if (want_reg and "regular" in plan_str) or (not want_reg and "direct" in plan_str) else 0
+                scored.append((hits, plan_match, -(f.get("rank") or 9999), f))
+        scored.sort(key=lambda x: (-x[0], -x[1], -x[2]))
         if scored:
-            best = scored[0][2]
+            best = scored[0][3]
             fid = int(best["fund_id"])
             if fid not in seen_ids:
                 out.append(best)
@@ -228,7 +231,8 @@ def _match_funds_in_text(text: str, funds: list[dict[str, Any]]) -> list[dict[st
         tokens = [t for t in re.findall(r"[a-z0-9]{3,}", q) if t not in _STOP_TOKENS]
         spec_tokens = [t for t in tokens if t not in _GENERIC_CAT_WORDS]
         if spec_tokens:
-            scored_all: list[tuple[int, int, dict[str, Any]]] = []
+            want_reg_all = "regular" in q
+            scored_all: list[tuple[int, int, int, dict[str, Any]]] = []
             for f in funds:
                 fid = int(f["fund_id"])
                 if fid in seen_ids:
@@ -236,13 +240,15 @@ def _match_funds_in_text(text: str, funds: list[dict[str, Any]]) -> list[dict[st
                 name = str(f.get("scheme_name") or "").lower()
                 amc = str(f.get("amc") or "").lower()
                 cat = str(f.get("category") or "").lower()
+                plan_str = str(f.get("plan") or "Direct").lower()
                 if not any((t in name or t in amc) for t in spec_tokens):
                     continue
                 hits = sum(3 if t in name else (2 if t in amc else (1 if t in cat else 0)) for t in tokens)
                 if hits >= 3:
-                    scored_all.append((hits, -(f.get("rank") or 9999), f))
-            scored_all.sort(key=lambda x: (-x[0], -x[1]))
-            for _, _, f in scored_all[: 4 - len(out)]:
+                    plan_match = 1 if (want_reg_all and "regular" in plan_str) or (not want_reg_all and "direct" in plan_str) else 0
+                    scored_all.append((hits, plan_match, -(f.get("rank") or 9999), f))
+            scored_all.sort(key=lambda x: (-x[0], -x[1], -x[2]))
+            for _, _, _, f in scored_all[: 4 - len(out)]:
                 out.append(f)
     return out[:4]
 
@@ -462,13 +468,15 @@ def _deterministic_answer(
         sh2 = f"{f2['sharpe_12m']:.2f}" if f2.get("sharpe_12m") is not None else "—"
         ter1 = f"{f1['expense_ratio']:.2f}%" if f1.get("expense_ratio") is not None else "—"
         ter2 = f"{f2['expense_ratio']:.2f}%" if f2.get("expense_ratio") is not None else "—"
+        p1 = f1.get("plan") or "Direct"
+        p2 = f2.get("plan") or "Direct"
         return {
             "intent": "fund_compare",
-            "headline": f"{_short_scheme(f1['scheme_name'], 26)} vs {_short_scheme(f2['scheme_name'], 26)}",
+            "headline": f"{_short_scheme(f1['scheme_name'], 22)} ({p1}) vs {_short_scheme(f2['scheme_name'], 22)} ({p2})",
             "summary": (
-                f"Side-by-side comparison on the {horizon}m walk-forward lens: {f1['scheme_name']} "
-                f"(Overall Rank #{f1.get('rank') or '—'}, Prob {_fmt_pct(f1.get('prob_outperform'), 1)}, 3Y CAGR {_fmt_pct(f1.get('ret_3y_ann'), 1, True)}, 5Y DD {_fmt_pct(f1.get('worst_fall_5y'), 1)}) "
-                f"vs {f2['scheme_name']} (Overall Rank #{f2.get('rank') or '—'}, Prob {_fmt_pct(f2.get('prob_outperform'), 1)}, 3Y CAGR {_fmt_pct(f2.get('ret_3y_ann'), 1, True)}, 5Y DD {_fmt_pct(f2.get('worst_fall_5y'), 1)})."
+                f"Side-by-side comparison on the {horizon}m walk-forward lens: {f1['scheme_name']} ({p1} Plan, "
+                f"Overall Rank #{f1.get('rank') or '—'}, Prob {_fmt_pct(f1.get('prob_outperform'), 1)}, 3Y CAGR {_fmt_pct(f1.get('ret_3y_ann'), 1, True)}, 5Y DD {_fmt_pct(f1.get('worst_fall_5y'), 1)}) "
+                f"vs {f2['scheme_name']} ({p2} Plan, Overall Rank #{f2.get('rank') or '—'}, Prob {_fmt_pct(f2.get('prob_outperform'), 1)}, 3Y CAGR {_fmt_pct(f2.get('ret_3y_ann'), 1, True)}, 5Y DD {_fmt_pct(f2.get('worst_fall_5y'), 1)})."
             ),
             "key_metrics": [
                 {"label": f"#{f1.get('rank') or '—'} {_short_scheme(f1['scheme_name'], 18)}", "value": f"3Y {_fmt_pct(f1.get('ret_3y_ann'), 1, True)}", "tag": "Fact"},
@@ -477,15 +485,16 @@ def _deterministic_answer(
                 {"label": "5Y Max DD Diff", "value": f"{_fmt_pct(f1.get('worst_fall_5y'), 1)} vs {_fmt_pct(f2.get('worst_fall_5y'), 1)}", "tag": "Fact"},
             ],
             "bullets": [
-                f"{f1['scheme_name']}: Overall Rank #{f1.get('rank') or '—'}, Sharpe 1Y {sh1}, TER {ter1}.",
-                f"{f2['scheme_name']}: Overall Rank #{f2.get('rank') or '—'}, Sharpe 1Y {sh2}, TER {ter2}.",
+                f"{f1['scheme_name']} ({p1}): Overall Rank #{f1.get('rank') or '—'}, Sharpe 1Y {sh1}, TER {ter1}.",
+                f"{f2['scheme_name']} ({p2}): Overall Rank #{f2.get('rank') or '—'}, Sharpe 1Y {sh2}, TER {ter2}.",
                 "Use the Peer Comparator section to inspect aligned index curves and pairwise return correlation across overlapping months.",
             ],
             "context_facts": [
                 {
-                    "scheme": f["scheme_name"],
+                    "scheme": f"{f['scheme_name']} ({f.get('plan') or 'Direct'})",
                     "overall_rank": f.get("rank"),
                     "category": f.get("category"),
+                    "plan": f.get("plan") or "Direct",
                     "prob_outperform_pct": round((f.get("prob_outperform") or 0) * 100, 1),
                     "cagr_3y_pct": round((f.get("ret_3y_ann") or 0) * 100, 1) if f.get("ret_3y_ann") is not None else None,
                     "max_dd_5y_pct": round((f.get("worst_fall_5y") or 0) * 100, 1) if f.get("worst_fall_5y") is not None else None,
@@ -607,7 +616,7 @@ def _deterministic_answer(
 
     return {
         "intent": "category_ranking",
-        "headline": f"Top {cat_filter or 'AMFI Direct Growth'} Schemes ({horizon}m Horizon)",
+        "headline": f"Top {cat_filter or 'AMFI Growth'} Schemes ({horizon}m Horizon)",
         "summary": (
             f"Showing the highest-ranked verified schemes across {len(cohort)} funds"
             + (f" vs {bm_500['name']} (3Y CAGR {_fmt_pct(bm_500.get('cagr_3y'), 1, True)}, 5Y DD {_fmt_pct(bm_500.get('max_dd_5y'), 1)})." if bm_500 else ".")
@@ -618,7 +627,7 @@ def _deterministic_answer(
             {"label": "NIFTY 500 3Y", "value": _fmt_pct(bm_500.get("cagr_3y"), 1, True) if bm_500 else "—", "tag": "Fact"},
         ],
         "bullets": [
-            f"#{f.get('rank') or idx + 1} {f['scheme_name']} ({f['category']}): Prob {_fmt_pct(f.get('prob_outperform'), 1)}, 3Y CAGR {_fmt_pct(f.get('ret_3y_ann'), 1, True)}, 5Y DD {_fmt_pct(f.get('worst_fall_5y'), 1)}"
+            f"#{f.get('rank') or idx + 1} {f['scheme_name']} ({f.get('plan') or 'Direct'} · {f['category']}): Prob {_fmt_pct(f.get('prob_outperform'), 1)}, 3Y CAGR {_fmt_pct(f.get('ret_3y_ann'), 1, True)}, 5Y DD {_fmt_pct(f.get('worst_fall_5y'), 1)}"
             for idx, f in enumerate(top_slice)
         ],
         "follow_ups": [

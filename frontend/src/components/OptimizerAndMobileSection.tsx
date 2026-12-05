@@ -148,7 +148,7 @@ export function OptimizerAndMobileSection({
                   <option value="">+ Add scheme to mix</option>
                   {availableToAdd.slice(0, 50).map((f) => (
                     <option key={f.fund_id} value={f.fund_id}>
-                      #{f.rank ?? "—"} {shortenSchemeName(f.scheme_name, 26)} ({f.category})
+                      #{f.rank ?? "—"} {shortenSchemeName(f.scheme_name, 24)} [{f.plan || "Direct"}] ({f.category})
                     </option>
                   ))}
                 </select>
@@ -364,8 +364,10 @@ export function OptimizerAndMobileSection({
                       }}
                     >
                       <span style={{ fontWeight: 600 }}>
-                        {shortenSchemeName(alloc.scheme_name, 34)}{" "}
-                        <span style={{ color: "var(--muted)", fontWeight: 400 }}>({alloc.category})</span>
+                        {shortenSchemeName(alloc.scheme_name, 30)}{" "}
+                        <span style={{ color: "var(--muted)", fontWeight: 400 }}>
+                          ({alloc.plan ? `${alloc.plan} · ` : ""}{alloc.category})
+                        </span>
                       </span>
                       <span className="font-mono-num">
                         <strong>{formatPct(alloc.weight, 1)}</strong> wt ·{" "}
@@ -538,15 +540,26 @@ export function OptimizerAndMobileSection({
                   </div>
                 </div>
                 <div className="bs-mini-metric" style={{ padding: "8px 10px", background: "#f8faff" }}>
-                  <div style={{ fontSize: 10.5, color: "var(--muted)" }}>5th Pctile (VaR95)</div>
+                  <div style={{ fontSize: 10.5, color: "var(--muted)" }}>5th Pctile Corpus</div>
                   <div className="font-mono-num" style={{ fontSize: 13.5, fontWeight: 700 }}>
-                    {sim ? formatInr(sim.var95, true) : "—"}
+                    {sim && sim.p5.length ? formatInr(sim.p5[sim.p5.length - 1], true) : "—"}
                   </div>
                 </div>
                 <div className="bs-mini-metric" style={{ padding: "8px 10px", background: "#f8faff" }}>
-                  <div style={{ fontSize: 10.5, color: "var(--muted)" }}>Expected Shortfall</div>
-                  <div className="font-mono-num" style={{ fontSize: 13.5, fontWeight: 700, color: "var(--loss)" }}>
-                    {sim ? formatInr(sim.cvar95, true) : "—"}
+                  <div style={{ fontSize: 10.5, color: "var(--muted)" }}>95% VaR / ES (Loss)</div>
+                  <div
+                    className="font-mono-num"
+                    style={{
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                      color: sim && sim.var95 <= 0 && sim.cvar95 <= 0 ? "var(--gain)" : "var(--loss)",
+                    }}
+                  >
+                    {sim
+                      ? sim.var95 <= 0 && sim.cvar95 <= 0
+                        ? `+${formatInr(Math.abs(sim.var95), true)} surplus`
+                        : `${formatInr(sim.var95, true)} / ${formatInr(sim.cvar95, true)}`
+                      : "—"}
                   </div>
                 </div>
               </div>

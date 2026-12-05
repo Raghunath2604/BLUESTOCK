@@ -381,9 +381,9 @@ def fund_detail(fund_id: int, horizon: int = Query(default=36, ge=12, le=60), mo
     }
 
     bm_by_date = {p["date"]: p.get("nav") for p in bm_curve}
-    recent_daily_navs: list[dict[str, Any]] = []
-    if len(full_curve) >= 2:
-        tail_pts = full_curve[-91:]
+    recent_daily_navs: list[dict[str, Any]] = list(f.get("recent_daily_navs") or [])
+    if not recent_daily_navs and len(full_curve) >= 2:
+        tail_pts = full_curve[-26:]
         for idx in range(1, len(tail_pts)):
             cur = tail_pts[idx]
             prev = tail_pts[idx - 1]
@@ -445,6 +445,7 @@ def compare_funds(
             {
                 "fund_id": fid,
                 "scheme_name": f["scheme_name"],
+                "plan": f.get("plan") or "Direct",
                 "category": f.get("category") or "Uncategorised",
                 "rank": pred.get("rank"),
                 "prob_outperform": pred.get("prob_outperform"),
@@ -514,6 +515,7 @@ def optimize_portfolio(req: PortfolioOptimizeRequest) -> dict[str, Any]:
     sel_dates = [dates[i] for i in overlap]
     r_mat = np.array([[float(series[str(fid)][i]) for fid in valid_ids] for i in overlap], dtype=float)
     names = [snap["_by_id"][fid]["scheme_name"] for fid in valid_ids]
+    plans = [str(snap["_by_id"][fid].get("plan") or "Direct") for fid in valid_ids]
     cats = [str(snap["_by_id"][fid].get("category") or "Uncategorised") for fid in valid_ids]
     ters = np.array([float(snap["_by_id"][fid].get("expense_ratio") or 0.0) for fid in valid_ids], dtype=float)
     loads = np.array([float(snap["_by_id"][fid].get("exit_load_pct") or 0.0) for fid in valid_ids], dtype=float)
@@ -702,12 +704,13 @@ def optimize_portfolio(req: PortfolioOptimizeRequest) -> dict[str, Any]:
                 {
                     "fund_id": fid,
                     "scheme_name": nm,
+                    "plan": pl,
                     "category": cat,
                     "weight": float(wt),
                     "equal_weight": float(we),
                     "risk_share": float(rc),
                 }
-                for fid, nm, cat, wt, we, rc in zip(valid_ids, names, cats, w_opt, w_eq, rc_pct)
+                for fid, nm, pl, cat, wt, we, rc in zip(valid_ids, names, plans, cats, w_opt, w_eq, rc_pct)
             ],
             "metrics": {"suggested": opt_m, "risk_parity": rp_m, "equal_weight": eq_m, "benchmark": bm_comp},
             "diversification": {

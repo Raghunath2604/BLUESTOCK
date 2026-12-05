@@ -69,7 +69,7 @@ export function UpdatedFramesGallery({
       urlPath: "/api/overview",
       targetSection: "#hero",
       headlineMetric: dq ? `${dq.active_funds} Funds` : "AMFI Live",
-      headlineLabel: "Verified Direct Growth Universe",
+      headlineLabel: "Verified AMFI Growth Universe",
       subStats: [
         { label: "Freshness", value: dq ? `${dq.fresh_pct.toFixed(1)}%` : "—" },
         { label: "Horizon", value: `${horizon}m` },
@@ -107,7 +107,7 @@ export function UpdatedFramesGallery({
         { label: "Top Hit", value: topPick ? formatPct(topPick.prob_outperform, 0) : "—" },
       ],
       summary:
-        "Filter Direct Growth funds across Large, Flexi, Mid, Small, Hybrid, and Debt cohorts with zero silent coercion.",
+        "Filter Direct & Regular Growth funds across Large, Flexi, Mid, Small, Hybrid, and ELSS cohorts with zero silent coercion.",
     },
     {
       id: "detail",

@@ -201,6 +201,7 @@ export interface FundDetailResponse {
 export interface PortfolioAllocation {
   fund_id: number;
   scheme_name: string;
+  plan?: string;
   category: string;
   weight: number;
   equal_weight: number;
@@ -289,6 +290,7 @@ export interface SipPlanResponse {
 export interface CompareFundRow {
   fund_id: number;
   scheme_name: string;
+  plan?: string;
   category: string;
   rank: number | null;
   prob_outperform: number | null;
