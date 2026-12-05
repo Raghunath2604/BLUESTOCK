@@ -9,7 +9,7 @@ Indian retail and institutional mutual fund investors face over a thousand activ
 ### Business Use Case
 - **Mutual Fund Research & Due Diligence:** Filter schemes with normalized calendar-exact analytics (`CAGR`, `Volatility`, `Sharpe`, `Sortino`, `Max Drawdown`, `Calmar`, `CAPM Beta`, `Jensen's Alpha`, `Tracking Error`, `Information Ratio`), real historical NAV SIP XIRR backtesting, and head-to-head correlation analysis.
 - **Leakage-Safe Outperformance Screening:** Evaluate Random Forest, Histogram Gradient Boosting (`HistGradientBoostingClassifier`), Logistic Regression, and structural baselines strictly forward in time with horizon-matched embargoes, confidence intervals, and validation permutation explainability.
-- **Constrained Allocation & Goal Planning:** Build box- and category-constrained Markowitz / Risk-Parity (Equal Risk Contribution) portfolios benchmarked against `NIFTY 500`, stress-tested against macro shocks and worst rolling episodes, and projected across `10,000`-path Monte Carlo scenarios with step-up contributions and inflation adjustment.
+- **Constrained Allocation & Goal Planning:** Build box- and category-constrained Markowitz / Risk-Parity (Equal Risk Contribution) portfolios benchmarked against `NIFTY 500`, stress-tested against macro shocks and worst rolling episodes, and projected across `2,500–10,000`-path Monte Carlo scenarios with step-up contributions and inflation adjustment.
 
 ---
 
@@ -33,7 +33,14 @@ flowchart LR
         OPT["optimise.py (Ledoit-Wolf SLSQP, ERC Risk Parity, Diversity)"]
         SIM["simulate.py & sip.py (Step-up MC + 4 Scenarios + XIRR)"]
         EXP["explain.py & report.py (Attribution, Weaknesses, Stress, PDF)"]
+        COP["copilot.py (Deterministic Quant + Gemini Flash)"]
+        API["api.py (FastAPI Bridge + SPA)"]
         PIPE["pipeline.py (Shared CLI & UI Orchestrator)"]
+    end
+
+    subgraph Web["React 18 + Vercel Serverless Layer"]
+        EDGE["api/index.py & api/snapshot.json.gz"]
+        REACT["frontend/ (TypeScript · Framer Motion · Three.js)"]
     end
 
     subgraph UI["app/ 16-Screen Streamlit Dashboard (Zero Direct SQL)"]
@@ -55,6 +62,11 @@ flowchart LR
     ML --> EXP
     OPT --> EXP
     SIM --> EXP
+    EXP --> COP
+    CORE --> API
+    API --> REACT
+    CORE --> EDGE
+    EDGE --> REACT
     PIPE --> ING
     PIPE --> ML
     DB --> STATE
@@ -66,7 +78,8 @@ flowchart LR
 
 ### Clean Boundary Enforcements
 - **Zero SQL in UI (`app/`):** Enforced by automated test `test_config_env_overrides_and_architecture_boundaries`; all queries route through `bluestock/data.py`, `bluestock/optimise.py`, `bluestock/predict.py`, and `app/state.py`.
-- **Zero CLI Imports in UI (`app/`):** Core workflows live in `bluestock/pipeline.py`, shared cleanly by `scripts/run_pipeline.py`, `scripts/nightly_job.py`, and `app/state.py`.
+- **Zero CLI Imports in UI (`app/`):** Core workflows live in `bluestock/pipeline.py`, shared cleanly by `scripts/run_pipeline.py`, `scripts/nightly_job.py`, `bluestock/api.py`, and `app/state.py`.
+- **Local & Serverless API Parity:** Both `bluestock/api.py` and `api/index.py` expose identical `/api/*` analytics contracts for the React UI (`frontend/`).
 - **Immutable Config & Environment Overrides:** `bluestock/config.py` loads `config.yaml` and overrides `BLUESTOCK_DB_PATH`, `BLUESTOCK_RISK_FREE_RATE`, `BLUESTOCK_MLFLOW_URI`, `BLUESTOCK_MLFLOW_EXPERIMENT`, `BLUESTOCK_MODEL_DIR`, `BLUESTOCK_LOG_LEVEL`, and `BLUESTOCK_LOG_PATH` cleanly from environment or `.env`.
 
 ---
@@ -89,8 +102,8 @@ flowchart TD
     J -->|Promoted| K["Save Champion JSON/Joblib + MLflow Alias"]
     J -->|Preserved| L["Archive Run Metadata + Keep Active Champion"]
     K --> M["Latest Fund Scoring (prob_outperform, prob_std, prob_low..high, tier)"]
-    C --> N["Portfolio Optimizer & Risk Parity + Stress Testing + 10k Monte Carlo"]
-    M --> O["16-Screen Streamlit UI + A4 ReportLab PDF Export"]
+    C --> N["Portfolio Optimizer & Risk Parity + Stress Testing + 2.5k–10k Monte Carlo"]
+    M --> O["React Web + 16-Screen Streamlit UI + A4 ReportLab PDF Export"]
     N --> O
 ```
 
@@ -139,16 +152,16 @@ Computed strictly on trailing observations $\le t$:
 - **Model Family Comparison:** Evaluates `RandomForestClassifier`, `HistGradientBoostingClassifier`, `LogisticRegression`, and three heuristics (`rank_ret_12m`, `rank_expense_ratio`, `majority_class`) on identical folds across `balanced_acc`, `ROC-AUC`, `PR-AUC`, `precision`, `recall`, `F1`, `Brier`, `ECE`, and `precision_top_decile`.
 - **Explainability & Champion Promotion Gate:** Global validation permutation importance runs on untouched final folds (`permutation_importance`), while new models replace active champions only when exceeding champion balanced accuracy by `> 1 SE`.
 
-### Actual Measured Walk-Forward Results (Real AMFI/NSE Dataset, 2006–2026)
+### Actual Measured Walk-Forward Results (`166` Active AMFI Schemes, 2006–2026)
 
-| Horizon | Best Tree Model | Balanced Acc | ROC-AUC | PR-AUC | F1 | Top-Decile Prec | Untouched Holdout AUC | Verdict |
+| Horizon | Best Evaluated Tree Model | Balanced Acc | ROC-AUC | PR-AUC | F1 | Top-Decile Prec | Untouched Holdout AUC | Verdict |
 |---|---|---|---|---|---|---|---|---|
-| `12m` | `Random Forest` (Promoted) | `0.571` (`5/5` > 50%) | `0.588` | `0.569` | `0.537` | `0.623` (`1.27x` lift) | `0.629` | Useful ranking & directional signal |
-| `24m` | `Random Forest` | `0.575` (`5/5` > 50%) | `0.581` | `0.582` | `0.522` | `0.641` (`1.31x` lift) | `0.688` | Useful ranking & directional signal |
-| `36m` | `HistGradientBoosting` | `0.518` (`3/5` > 50%) | `0.530` | `0.527` | `0.482` | `0.547` (`1.11x` lift) | `0.595` | Modest incremental signal — screening aid |
-| `60m` | `HistGradientBoosting` | `0.515` (`3/4` > 50%) | `0.512` | `0.504` | `0.384` | `0.492` (`1.02x` lift) | `0.483` | Modest incremental signal — screening aid |
+| `12m` | `Random Forest` (Champion `v20261204_135358`) | `0.571` | `0.588` | `0.569` | `0.537` | `0.623` | `0.629` | Useful ranking & directional signal |
+| `24m` | `Random Forest` (Champion `v20261205_184812`) | `0.574` | `0.578` | `0.582` | `0.522` | `0.645` | `0.680` | Useful ranking & directional signal |
+| `36m` | `Random Forest` (Eval `v20261205_190007`) | `0.524` | `0.523` | `0.540` | `0.431` | `0.632` | `0.599` | Useful for top-decile shortlist; modest in noisy middle |
+| `60m` | `Random Forest` (Eval `v20261205_205955`) | `0.503` | `0.501` | `0.493` | `0.337` | `0.509` | `0.509` | Weak / near-random — do not rely on predictions alone |
 
-**Key Quantitative Finding:** At `12m–24m`, tree ensembles meaningfully enrich top-decile shortlists (`62.3%–64.1%` vs `~49%` base rate) and beat naive 12m momentum ranking. Over `36m–60m`, mean-reversion noise around category medians lowers tree signal while structural fee advantage (`rank_expense_ratio`: `63.2%–66.6%` balanced accuracy) and linear `LogisticRegression` (`60m` AUC `0.601`) dominate overall classification — transparently surfaced via `assess_model_usefulness()`.
+**Key Quantitative Finding:** At `12m–24m`, tree ensembles meaningfully enrich top-decile shortlists (`62.3%–64.5%` precision vs `~50%` category-median base rate) and outperform naive 12m momentum ranking. Over `36m–60m`, mean-reversion noise around category medians lowers tree classification lift while structural fee advantage (`rank_expense_ratio`, `63.3%–66.7%` balanced accuracy) and linear `LogisticRegression` (up to `0.601` AUC) compete strongly — transparently surfaced via `assess_model_usefulness()`.
 
 ---
 
@@ -190,16 +203,20 @@ python scripts/run_pipeline.py 36 --all-horizons --mlflow --tune
 python -m streamlit run app/streamlit_app.py
 ```
 
-### Automated Test Suite (`34` Tests across 6 Modules)
+- **Lineage & Versioning:** Each walk-forward training run logs `data_version`, fold metrics, and feature importances to `data/mlflow.db` and `models/`; the gzipped serverless telemetry bundle (`api/snapshot.json.gz`) mirrors all 4 horizons cleanly for Vercel edge deployments.
+
+### Automated Test Suite (`37+` Tests across `7` Modules)
 ```bash
 ruff check .
 pytest -v
+cd frontend && npm run build
 ```
 - `tests/test_core.py`: Causality, embargoed splits, optimiser constraints, SIP closed-form & backtest XIRR, config env overrides, SQL/scripts boundary enforcement, calendar financial metrics & edge cases.
 - `tests/test_ingest.py`: 6/8-col AMFI parsing, Q1–Q11 audit rules, rollback safety, official AMFI HTML macro SIP extraction, HTTP retry backoff, empty-upload validation, and DQ report completeness.
 - `tests/test_model.py`: Extended causal features, calibration/top-decile metrics, champion promotion gate, RF vs HistGradientBoosting comparison, MLflow logging, usefulness verdict, and prediction confidence bounds.
 - `tests/test_portfolio.py`: Efficient frontier monotonicity, parametric fallback, Risk Parity (ERC), inverse volatility, category caps, diversification metrics, turnover/benchmark math, and step-up/scenario/inflation Monte Carlo checks.
 - `tests/test_explain.py`: Separated fund facts/predictions/risks/assumptions, portfolio weakness detection, and historical/macro stress tests.
+- `tests/test_api.py`: Full end-to-end ASGI validation across `bluestock/api.py`, `api/index.py` serverless parity, `/api/ai/ask` intent routing, and Gemini response synthesis mocking.
 - `tests/test_app_and_report.py`: Headless `AppTest` verification of all `16` screens (both populated live DB AND clean-install empty DB), legacy route alias compatibility, cross-screen workflows, and ReportLab A4 PDF export.
 
 ---
@@ -214,4 +231,4 @@ pytest -v
 ### Future Enhancements
 1. Walk-forward **tax-lot & post-tax XIRR simulator** incorporating Indian equity LTCG/STCG rules.
 2. Scheduled **multi-factor style attribution** (`Value` / `Quality` / `Momentum` / `Small-Cap` factor regressions against NSE TRI style indices).
-3. Optional **PostgreSQL / TimescaleDB backend** adapter and standalone read-only **FastAPI scoring service** for multi-user deployments.
+3. Optional **PostgreSQL / TimescaleDB backend** with multi-user saved watchlists and authenticated CAS portfolio sync.

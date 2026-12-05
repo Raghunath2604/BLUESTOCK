@@ -4,18 +4,19 @@
 
 **Institutional-Grade Mutual Fund Predictive Analytics & Portfolio Intelligence Platform**
 
+[![CI](https://github.com/Raghunath2604/BLUESTOCK/actions/workflows/ci.yml/badge.svg)](https://github.com/Raghunath2604/BLUESTOCK/actions/workflows/ci.yml)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Analytics%20API-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![React 18 + TypeScript](https://img.shields.io/badge/React%2018-TypeScript%20%2B%20Three.js-2147B8?style=flat-square&logo=react&logoColor=white)](https://react.dev/)
 [![Streamlit Terminal](https://img.shields.io/badge/Streamlit-16--Screen%20Terminal-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)](https://streamlit.io/)
-[![Tests](https://img.shields.io/badge/Tests-37%20Passed-0D826F?style=flat-square)](tests/)
 [![Vercel Ready](https://img.shields.io/badge/Deploy-Vercel%20Serverless-071129?style=flat-square&logo=vercel&logoColor=white)](vercel.json)
+[![License: MIT](https://img.shields.io/badge/License-MIT-0D826F?style=flat-square)](LICENSE)
 
-[Quick Start](#quick-start) · [Product Tour](#product-tour) · [Architecture](#architecture) · [REST API](#rest-api) · [Benchmarks](#empirical-data--walk-forward-results) · [Deploy to Vercel](#deploy-to-vercel)
+[Quick Start](#quick-start) · [Product Tour](#product-tour) · [Architecture](#architecture) · [REST API](#rest-api) · [Benchmarks](#empirical-data--walk-forward-results) · [Deploy to Vercel](#deploy-to-vercel) · [Contributing](CONTRIBUTING.md)
 
 <br />
 
-<img src="docs/screenshots/homepage.png" alt="Bluestock Homepage — Three.js Walk-Forward Hero & Live Direct Growth Rankings" width="100%" />
+<img src="docs/screenshots/homepage.png" alt="Bluestock Homepage — Three.js Walk-Forward Hero & Live AMFI Growth Rankings" width="100%" />
 
 </div>
 
@@ -28,9 +29,9 @@
 | Engineering Principle | Implementation |
 |---|---|
 | **Zero Look-Ahead Leakage** | Strict `H`-month embargoed walk-forward cross-validation (`12m`, `24m`, `36m`, `60m`) with point-in-time feature construction (`17` causal month-end signals) and untouched final holdout evaluation. |
-| **Q1–Q11 Ingestion Firewall** | Automatic quarantine and transactional rollback (`SQLite WAL`) enforcing date ordering, foreign-key integrity, zero/negative NAV rejection, `>20%` jump flags, and stale-fund monitoring. |
-| **Multi-Surface Architecture** | Single analytical engine (`bluestock/`) powering an editorial **React + Framer Motion + Three.js** web platform, a **Vercel Python Serverless** mirror, a **16-screen Streamlit** terminal, and **ReportLab A4 PDF** briefings. |
-| **Grounded AI Copilot** | Dual-mode research assistant (`bluestock/copilot.py`) separating **Historical Facts**, **Model Signals**, and **Scenario Assumptions** across fund comparisons, category cohorts, Crash stress simulations, and closed-form SIP math — optionally enhanced with Google Gemini Flash. |
+| **Q1–Q11 Ingestion Firewall** | Automatic quarantine and transactional rollback (`SQLite WAL`) enforcing date ordering, foreign-key integrity, zero/negative NAV rejection, `>20%` jump flags, Direct vs Regular plan tracking, and stale-fund monitoring. |
+| **Multi-Surface Architecture** | Single vectorized analytical engine (`bluestock/`) powering an editorial **React + Framer Motion + Three.js** web platform, a **Vercel Python Serverless** mirror, a **16-screen Streamlit** terminal, and **ReportLab A4 PDF** briefings. |
+| **Grounded AI Copilot** | Dual-mode research assistant (`bluestock/copilot.py`) separating **Historical Facts**, **Model Signals**, and **Scenario Assumptions** across fund comparisons (`Direct` / `Regular` aware), category cohorts, Crash stress simulations, and closed-form SIP math — optionally enhanced with Google Gemini Flash. |
 
 ---
 
@@ -42,13 +43,13 @@
       <img src="docs/screenshots/explorer_workstation.png" alt="Live AMFI Fund Workstation inside MacBook Workbench" width="100%" />
       <br />
       <strong>Live AMFI Fund Workstation (<code>#explorer</code>)</strong><br />
-      Inspect all 166 Direct Growth schemes with official <code>AMFI #</code> scheme codes, <code>6M–MAX</code> windows, <code>₹1L Growth / AMFI NAV (₹) / Index 100 / Drawdown %</code> scales, magnetic SVG crosshair scrubbing, <code>Daily AMFI NAV Ledger</code> sessions, and CSV export.
+      Filter across all 166 active Growth schemes by <code>All / Direct / Regular Plan</code> and SEBI category, inspect official <code>AMFI #</code> scheme codes, toggle <code>6M–MAX</code> windows and <code>₹1L Growth / AMFI NAV (₹) / Index 100 / Drawdown %</code> scales with magnetic crosshair scrubbing, audit consecutive trading sessions in <code>Daily AMFI NAV Ledger</code>, and export CSVs.
     </td>
     <td width="50%" valign="top">
       <img src="docs/screenshots/portfolio_stress.png" alt="SLSQP Portfolio Optimizer & 2,500-Path Monte Carlo Crash Stress Cone" width="100%" />
       <br />
       <strong>SLSQP Optimizer &amp; 2,500-Path Stress Fan (<code>#portfolio</code>)</strong><br />
-      Ledoit-Wolf covariance shrinkage paired with Max Sharpe, Min Variance, Risk Parity, and Inverse Volatility solvers alongside block-bootstrap simulations across Base, Bull, Bear, and Crash regimes.
+      Ledoit-Wolf covariance shrinkage paired with Max Sharpe, Min Variance, Risk Parity (ERC), and Inverse Volatility solvers alongside block-bootstrap simulations reporting Goal Odds, 95% Worst Drawdown, 5th Percentile Corpus, and 95% VaR / Expected Shortfall across Base, Bull, Bear, and Crash regimes.
     </td>
   </tr>
   <tr>
@@ -56,13 +57,13 @@
       <img src="docs/screenshots/streamlit_terminal.png" alt="16-Screen Responsive Streamlit Quantitative Terminal" width="100%" />
       <br />
       <strong>16-Screen Quantitative Terminal (<code>app/</code>)</strong><br />
-      Deep research workspace covering Market Overview, Mutual Fund Explorer, Fund Risk Analysis, Explainable AI, Model Audit, Custom Stress Testing, Data Quality Monitor, and Vector A4 PDF Export.
+      Deep research workspace covering Market Overview, Mutual Fund Explorer, Fund Risk Analysis, Explainable AI, Model Performance Audit, Custom Stress Testing, Data Quality Monitor, and Vector A4 PDF Export — completely decoupled from SQL via <code>app/state.py</code>.
     </td>
     <td width="50%" valign="top">
       <img src="docs/screenshots/mobile_ai_sheet.png" alt="Responsive Bluestock AI Mobile Bottom Sheet" width="100%" />
       <br />
       <strong>Responsive Bluestock AI &amp; Mobile Breakpoints</strong><br />
-      Zero-overflow responsive design verified across <code>360×780</code>, <code>390×844</code>, <code>768×1024</code>, and <code>1440×900</code> with docked desktop drawer and touch-friendly mobile bottom sheet.
+      Zero-overflow responsive interface verified across <code>360×780</code>, <code>390×844</code>, <code>768×1024</code>, and <code>1440×900</code> with docked desktop drawer and touch-friendly mobile bottom sheet.
     </td>
   </tr>
 </table>
@@ -88,10 +89,10 @@ export PYTHONPATH=.                       # Windows PowerShell: $env:PYTHONPATH=
 ### 2. Ingest Live Public Data & Train Models
 
 ```bash
-# Fetch public AMFI NAVAll, MFAPI histories, NSE TRI indices & AMFI Macro SIP disclosures
-python scripts/fetch_real_data.py
+# Download public AMFI NAVAll, Scheme Master, MFAPI histories, NSE TRI indices & AMFI Macro SIP disclosures
+python scripts/fetch_real_data.py --force
 
-# Run walk-forward training, calibration & champion selection across 12m/24m/36m/60m
+# Run embargoed walk-forward training, calibration & champion selection across 12m/24m/36m/60m
 python scripts/run_pipeline.py 36 --all-horizons --mlflow --tune
 ```
 
@@ -114,7 +115,7 @@ python scripts/run_pipeline.py 36 --all-horizons --mlflow --tune
 flowchart LR
     EXT["AMFI NAVAll · MFAPI · NSE TRI · AMFI Macro SIP · CSV"] --> ING["ingest.py (Retry HTTP + Q1–Q11 Gate)"]
     ING --> DB["SQLite WAL DB (bluestock/schema.sql)"]
-    DB --> CORE["features · metrics · train · predict · optimise · simulate · explain · copilot"]
+    DB --> CORE["data · features · metrics · train · predict · optimise · simulate · explain · copilot"]
     CORE --> API["bluestock/api.py (FastAPI + SPA)"]
     CORE --> SNAP["export_vercel_snapshot.py -> api/snapshot.json.gz"]
     SNAP --> EDGE["api/index.py (Vercel Python Runtime)"]
@@ -130,14 +131,14 @@ flowchart LR
 bluestock-project/
 ├── bluestock/                  # Core quantitative analytics, ingestion, ML, optimization & FastAPI package
 │   ├── api.py                  # FastAPI bridge serving live analytics endpoints & zero-stale SPA
-│   ├── copilot.py              # Metric-grounded AI router + bounded-latency Gemini Flash synthesizer
+│   ├── copilot.py              # Plan-aware metric-grounded AI router + bounded-latency Gemini Flash synthesizer
 │   ├── config.py               # YAML settings + BLUESTOCK_* & .env overrides
-│   ├── db.py & schema.sql      # SQLite WAL engine, allowlisted migrations, 14 normalized tables
+│   ├── db.py & schema.sql      # SQLite WAL engine, tuned page cache, allowlisted migrations, 14 tables
 │   ├── ingest.py               # Exponential-backoff HTTP, 6/8-col AMFI parser, Q1–Q11 validation firewall
-│   ├── data.py                 # Query layer, forward-filled matrices, automated DQ scorecard
+│   ├── data.py                 # Vectorized matrix builder, versioned caching, automated DQ scorecard
 │   ├── features.py & labels.py # 17 causal month-end features & incomplete-horizon-safe category labels
 │   ├── metrics.py              # Calendar-exact CAGR, Sharpe, Sortino, Max DD, Calmar, Beta/Alpha, TE/IR
-│   ├── train.py & predict.py   # Embargoed walk-forward CV, RF vs HistGB tuning, calibration & 90% CIs
+│   ├── train.py & predict.py   # Embargoed walk-forward CV, RF vs HistGB tuning, single-job XAI perturbation
 │   ├── optimise.py             # Ledoit-Wolf shrinkage, Max Sharpe, Min Var, Risk Parity, Category Caps
 │   ├── simulate.py & sip.py    # Step-up annuity-due SIP, real-NAV XIRR, 2.5k–10k path block bootstrap
 │   ├── explain.py & report.py  # Separated Facts vs Signals attributions + ReportLab A4 vector PDF export
@@ -152,15 +153,17 @@ bluestock-project/
 │       └── App.tsx
 ├── api/                        # Slim Vercel serverless runtime (mirrors local FastAPI responses)
 │   ├── index.py                # FastAPI entrypoint using precomputed gzipped market snapshot
-│   ├── requirements.txt        # Minimal cloud dependencies (fastapi, numpy)
-│   └── snapshot.json.gz        # Compressed analytics & historical curve snapshot (~984 KB)
+│   ├── requirements.txt        # Minimal cloud dependencies (fastapi, pydantic, numpy, scipy)
+│   └── snapshot.json.gz        # Compressed analytics, curves & daily NAV snapshot (~1.06 MB)
 ├── app/                        # 16-screen Streamlit analytics workstation + decoupled state.py layer
 ├── scripts/                    # fetch_real_data.py, run_pipeline.py, nightly_job.py,
 │                               # export_vercel_snapshot.py, ingest_csv.py, make_demo_db.py
 ├── tests/                      # 37 automated unit, security, API, serverless, PDF & Streamlit tests
 ├── docs/                       # ARCHITECTURE_AND_METHODOLOGY.md, Project PDF & verified PNG screenshots
+├── .github/                    # CI workflows (Python + Frontend build), PR & Issue templates
 ├── vercel.json & .vercelignore
 ├── Dockerfile & docker-compose.yml
+├── LICENSE & CONTRIBUTING.md
 └── .github/workflows/ci.yml
 ```
 
@@ -175,13 +178,13 @@ Both the local FastAPI backend (`bluestock/api.py`) and serverless Vercel backen
 | Endpoint | Method | Description |
 |---|---|---|
 | `/api/health` *(alias `/health`)* | `GET` | Data freshness, active fund count, NAV/benchmark volume, and FK integrity status |
-| `/api/overview?horizon=36` | `GET` | Top walk-forward ranked schemes, NSE TRI curves, `6`-model diagnostics, DQ metrics, Macro SIP inflows |
-| `/api/funds?horizon=36&limit=250` | `GET` | Full scheme screener with search, category filters, TER, CAGR, Sharpe, Calmar & probabilities |
-| `/api/funds/{fund_id}?months=0` | `GET` | Risk summary, `6M–MAX` (`months=0`) daily curve, 90-session `recent_daily_navs`, realized SIP XIRR & XAI drivers |
-| `/api/compare?ids=50,155,1&months=36` | `GET` | Aligned `2–4` scheme cumulative series, financial ratios & pairwise correlation matrix |
+| `/api/overview?horizon=36` | `GET` | Top walk-forward ranked schemes (`scheme_code`, `plan`), NSE TRI curves, diagnostics, DQ metrics, Macro SIP |
+| `/api/funds?horizon=36&limit=250` | `GET` | Full scheme screener with search, category & `Direct`/`Regular` plan filters, TER, CAGR, Sharpe & probabilities |
+| `/api/funds/{fund_id}?months=0` | `GET` | Risk summary, `6M–MAX` (`months=0`) daily curve, `recent_daily_navs`, realized SIP XIRR & XAI drivers |
+| `/api/compare?ids=50,155,1&months=36` | `GET` | Aligned `2–4` scheme cumulative series, plan badges, financial ratios & pairwise correlation matrix |
 | `/api/portfolio/optimize` | `POST` | Constrained SLSQP weights, Risk Parity & Equal Weight benchmarks, stress shocks & 2,500-path MC cone |
 | `/api/sip/plan` | `POST` | Exact closed-form flat vs step-up SIP schedule in nominal & CPI-adjusted purchasing power |
-| `/api/ai/ask` | `POST` | Intent-routed quantitative answer across fund compare, cohorts, crash stress & SIP math + optional Gemini synthesis |
+| `/api/ai/ask` | `POST` | Plan-aware intent-routed quantitative answer across fund compare, cohorts, crash stress & SIP math + optional Gemini synthesis |
 
 <details>
 <summary><strong>Sample AI &amp; Optimizer Requests</strong></summary>
@@ -204,17 +207,17 @@ curl -X POST http://127.0.0.1:8000/api/portfolio/optimize \
 
 ## Empirical Data & Walk-Forward Results
 
-- **Real Public Indian Dataset (`data/bluestock.db`):** `166` AMFI Direct Growth schemes (`105` active), `654,320+` historical daily AMFI NAVs (`2006-04-02` to `2026-12-03`), `16,716+` NSE TRI benchmark rows (`NIFTY 50`, `NIFTY 100`, `NIFTY 500`, `NIFTY NEXT 50`, `NIFTY MIDCAP 150`), and `127` official AMFI monthly SIP inflow disclosures (`2016-04` to `2026-10`). Zero synthetic investor transactions are seeded.
+- **Real Public Indian Dataset (`data/bluestock.db`):** `166` active AMFI Growth schemes (`56` Direct Plans + `110` Regular Plans across `10` SEBI equity/hybrid categories; `100%` active), `654,683` historical daily AMFI NAVs (`2006-04-02` to `2026-12-04`), `16,716` NSE TRI benchmark rows (`NIFTY 50`, `NIFTY 100`, `NIFTY 500`, `NIFTY NEXT 50`, `NIFTY MIDCAP 150`), and `127` official AMFI monthly SIP inflow disclosures (`2016-04` to `2026-10`). Zero synthetic investor transactions are seeded.
 - **Measured Out-of-Sample Walk-Forward Evaluation (Anti-Leakage Nested Tuning + Embargo $H$):**
 
-| Horizon | Champion Family | Balanced Acc | ROC-AUC | PR-AUC | F1 | Top-Decile Prec | Holdout AUC | Usefulness Verdict |
+| Horizon | Evaluated Family *(Ref / Champion)* | Balanced Acc | ROC-AUC | PR-AUC | F1 | Top-Decile Prec | Holdout AUC | Usefulness Verdict |
 |---|---|---|---|---|---|---|---|---|
-| `12m` | `Random Forest` *(Promoted)* | `57.1%` | `0.588` | `0.569` | `0.537` | `62.3%` (`1.27x` lift) | `0.629` | Useful ranking & directional signal |
-| `24m` | `Random Forest` | `57.5%` | `0.581` | `0.582` | `0.522` | `64.1%` (`1.31x` lift) | `0.688` | Useful ranking & directional signal |
-| `36m` | `HistGradientBoosting` | `51.8%` | `0.530` | `0.527` | `0.482` | `54.7%` (`1.11x` lift) | `0.595` | Modest signal — screening aid only |
-| `60m` | `HistGradientBoosting` | `51.5%` | `0.512` | `0.504` | `0.384` | `49.2%` (`1.02x` lift) | `0.483` | Modest signal — screening aid only |
+| `12m` | `Random Forest` *(Champion `v20261204_135358`)* | `57.1%` | `0.588` | `0.569` | `0.537` | `62.3%` | `0.629` | Useful ranking & directional signal |
+| `24m` | `Random Forest` *(Champion `v20261205_184812`)* | `57.4%` | `0.578` | `0.582` | `0.522` | `64.5%` | `0.680` | Useful ranking & directional signal |
+| `36m` | `Random Forest` *(Eval `v20261205_190007`)* | `52.4%` | `0.523` | `0.540` | `0.431` | `63.2%` | `0.599` | Useful for top-decile shortlist; modest in noisy middle |
+| `60m` | `Random Forest` *(Eval `v20261205_205955`)* | `50.3%` | `0.501` | `0.493` | `0.337` | `50.9%` | `0.509` | Weak / near-random — do not rely on predictions alone |
 
-*(Honest empirical baseline note: Over 36m–60m horizons, low expense ratio `rank_expense_ratio` `63.2%–66.6%` and regularized `LogisticRegression` up to `0.601` AUC frequently compete closely with non-linear ensembles due to structural fee compounding.)*
+*(Honest empirical baseline note: Over `36m–60m` horizons, lower expense ratios `rank_expense_ratio` `63.3%–66.7%` and regularized `LogisticRegression` up to `0.601` AUC frequently compete closely with non-linear ensembles because Direct-vs-Regular TER compounding dominates long horizons.)*
 
 ---
 
@@ -233,7 +236,7 @@ curl -X POST http://127.0.0.1:8000/api/portfolio/optimize \
 ### Serverless Production Deploy (`vercel.json`)
 
 ```bash
-# 1. Regenerate compressed market & curve snapshot from local SQLite
+# 1. Regenerate compressed market, daily NAV & curve snapshot from local SQLite
 python scripts/export_vercel_snapshot.py
 
 # 2. Deploy frontend + Python serverless /api/* endpoints to Vercel
@@ -248,19 +251,19 @@ Add `GEMINI_API_KEY` inside **Vercel Project Settings → Environment Variables*
 
 ```bash
 ruff check .
-pytest -v
+PYTHONPATH=. pytest -v
 cd frontend && npm run build
 ```
 
-- **Automated Test Suite (`37 passed`):** Covers anti-leakage feature engineering, embargo integrity, calendar-exact return/risk formulas, Q1–Q11 audit & rollback safety, HTTP retry guards, RF/HistGB + MLflow evaluation, constrained Markowitz/Risk Parity/category caps, Monte Carlo step-up/scenario stress math, ReportLab A4 PDF export, FastAPI & Vercel serverless parity, AI copilot intent routing & Gemini mocking, empty-DB clean installs, and full 16-screen Streamlit execution.
-- **Cross-Breakpoint Browser Audit:** Verified across `360×780`, `390×844`, `768×1024`, and `1440×900` viewports on FastAPI (`:8000`), Vite (`:5173`), and Streamlit (`:8501`) with `0` console errors, `0` uncaught exceptions, `0` failed requests, `0` DevTools form attribute issues, and `0px` horizontal overflow.
+- **Automated Test Suite (`37 tests` across 7 modules):** Covers anti-leakage feature engineering, embargo integrity, calendar-exact return/risk formulas, Q1–Q11 audit & rollback safety (including active scheme reactivation recovery), HTTP retry guards, RF/HistGB + MLflow evaluation, constrained Markowitz/Risk Parity/category caps, Monte Carlo step-up/scenario/inflation math, ReportLab A4 PDF export, FastAPI & Vercel serverless parity, AI copilot intent routing & Gemini mocking, empty-DB clean installs, and full 16-screen Streamlit execution.
+- **GitHub Actions CI (`.github/workflows/ci.yml`):** Automatically runs `python-lint-and-test` (`ruff check .`, synthetic bootstrap & pipeline, `pytest -v`) and `frontend-typecheck-and-build` (`npm ci && npm run build`) on every push and pull request.
 
 ---
 
-## Known Boundaries
+## Known Boundaries, Contributing & License
 
 - Ongoing expense ratios (TER) are already netted inside daily AMFI NAV series; switching exit loads are modeled diagnostically, while capital gains taxes, STT, and stamp duty are excluded.
 - Block-bootstrap Monte Carlo resamples overlapping monthly return vectors under explicit regime adjustments (`Base`, `Bull`, `Bear`, `Crash`) rather than macro forecasts.
 - Portfolios remain long-only (`2–8` funds); predictive probabilities summarize historical cross-sectional statistical tendencies and never constitute financial advice.
 
-Further technical details: [docs/ARCHITECTURE_AND_METHODOLOGY.md](docs/ARCHITECTURE_AND_METHODOLOGY.md) · [docs/Bluestock_Project_Documentation.pdf](docs/Bluestock_Project_Documentation.pdf)
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and our technical reference in [docs/ARCHITECTURE_AND_METHODOLOGY.md](docs/ARCHITECTURE_AND_METHODOLOGY.md) · [docs/Bluestock_Project_Documentation.pdf](docs/Bluestock_Project_Documentation.pdf). Released under the [MIT License](LICENSE).
