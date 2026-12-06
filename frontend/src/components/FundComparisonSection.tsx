@@ -33,20 +33,20 @@ export function FundComparisonSection({
 
   useEffect(() => {
     if (compareIds.length < 2) return;
-    let active = true;
+    const controller = new AbortController();
     setLoading(true);
-    compareFunds(compareIds, horizon, compareMonths)
+    compareFunds(compareIds, horizon, compareMonths, controller.signal)
       .then((res) => {
-        if (active) setData(res);
+        if (!controller.signal.aborted) setData(res);
       })
       .catch(() => {
         // Keep last valid comparison state cleanly
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [compareIds, horizon, compareMonths]);
 

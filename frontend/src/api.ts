@@ -22,18 +22,22 @@ async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export function fetchOverview(horizon = 36): Promise<OverviewResponse> {
-  return apiFetch<OverviewResponse>(`/api/overview?horizon=${horizon}`);
+export function fetchOverview(horizon = 36, signal?: AbortSignal): Promise<OverviewResponse> {
+  return apiFetch<OverviewResponse>(`/api/overview?horizon=${horizon}`, { signal });
 }
 
-export function fetchFunds(horizon = 36, search = ""): Promise<{ funds: FundSummary[]; categories: string[]; total: number }> {
+export function fetchFunds(
+  horizon = 36,
+  search = "",
+  signal?: AbortSignal
+): Promise<{ funds: FundSummary[]; categories: string[]; total: number }> {
   const params = new URLSearchParams({ horizon: String(horizon), limit: "250" });
   if (search) params.set("search", search);
-  return apiFetch(`/api/funds?${params.toString()}`);
+  return apiFetch(`/api/funds?${params.toString()}`, { signal });
 }
 
-export function compareFunds(ids: number[], horizon = 36, months = 36): Promise<FundCompareResponse> {
-  return apiFetch<FundCompareResponse>(`/api/compare?ids=${ids.join(",")}&horizon=${horizon}&months=${months}`);
+export function compareFunds(ids: number[], horizon = 36, months = 36, signal?: AbortSignal): Promise<FundCompareResponse> {
+  return apiFetch<FundCompareResponse>(`/api/compare?ids=${ids.join(",")}&horizon=${horizon}&months=${months}`, { signal });
 }
 
 export function askAiCopilot(payload: {
@@ -86,43 +90,51 @@ export function downloadFundsCsv(funds: FundSummary[], horizon: number): void {
   URL.revokeObjectURL(url);
 }
 
-export function fetchFundDetail(fundId: number, horizon = 36, months = 36): Promise<FundDetailResponse> {
-  return apiFetch<FundDetailResponse>(`/api/funds/${fundId}?horizon=${horizon}&months=${months}`);
+export function fetchFundDetail(fundId: number, horizon = 36, months = 36, signal?: AbortSignal): Promise<FundDetailResponse> {
+  return apiFetch<FundDetailResponse>(`/api/funds/${fundId}?horizon=${horizon}&months=${months}`, { signal });
 }
 
-export function optimizePortfolio(payload: {
-  fund_ids: number[];
-  objective: string;
-  w_min?: number;
-  w_max?: number;
-  max_category_weight?: number;
-  lookback_y?: number;
-  v0?: number;
-  sip?: number;
-  step_up?: number;
-  months?: number;
-  scenario?: string;
-  inflation?: number;
-  goal?: number;
-}): Promise<PortfolioOptimizeResponse> {
+export function optimizePortfolio(
+  payload: {
+    fund_ids: number[];
+    objective: string;
+    w_min?: number;
+    w_max?: number;
+    max_category_weight?: number;
+    lookback_y?: number;
+    v0?: number;
+    sip?: number;
+    step_up?: number;
+    months?: number;
+    scenario?: string;
+    inflation?: number;
+    goal?: number;
+  },
+  signal?: AbortSignal
+): Promise<PortfolioOptimizeResponse> {
   return apiFetch<PortfolioOptimizeResponse>("/api/portfolio/optimize", {
     method: "POST",
     body: JSON.stringify(payload),
+    signal,
   });
 }
 
-export function planSip(payload: {
-  goal: number;
-  annual_return: number;
-  years: number;
-  step_up: number;
-  v0: number;
-  inflation: number;
-  goal_in_today_money: boolean;
-}): Promise<SipPlanResponse> {
+export function planSip(
+  payload: {
+    goal: number;
+    annual_return: number;
+    years: number;
+    step_up: number;
+    v0: number;
+    inflation: number;
+    goal_in_today_money: boolean;
+  },
+  signal?: AbortSignal
+): Promise<SipPlanResponse> {
   return apiFetch<SipPlanResponse>("/api/sip/plan", {
     method: "POST",
     body: JSON.stringify(payload),
+    signal,
   });
 }
 

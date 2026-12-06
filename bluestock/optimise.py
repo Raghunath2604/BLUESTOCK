@@ -215,15 +215,19 @@ def optimise(
             w0 = inv_vol_w.copy()
         else:
             w0 = np.ones(k) / k if s == 0 else rng.dirichlet(np.ones(k))
+        import warnings
+
         w0 = _project_box_simplex(w0, w_min, w_max)
-        res = minimize(
-            fun,
-            w0,
-            method="SLSQP",
-            bounds=bounds,
-            constraints=cons,
-            options={"ftol": 1e-12, "maxiter": 600},
-        )
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="Values in x were outside bounds.*", category=RuntimeWarning)
+            res = minimize(
+                fun,
+                w0,
+                method="SLSQP",
+                bounds=bounds,
+                constraints=cons,
+                options={"ftol": 1e-12, "maxiter": 600},
+            )
         if res.success and (best is None or res.fun < best.fun):
             x = res.x
             cat_ok = all(float(x[idxs].sum()) <= float(max_category_weight) + 1e-5 for _, idxs in cat_groups)

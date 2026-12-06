@@ -153,8 +153,12 @@ def _solve_portfolio(
     starts = 8 if objective == "risk_parity" else 6
     for s in range(starts):
         w0 = inv_vol_w.copy() if (s == 0 and objective in ("risk_parity", "inverse_volatility")) else (np.ones(k) / k if s == 0 else rng.dirichlet(np.ones(k)))
+        import warnings
+
         w0 = _project_box_simplex(w0, w_min, w_max)
-        res = minimize(obj_fn, w0, method="SLSQP", bounds=bounds, constraints=cons, options={"ftol": 1e-12, "maxiter": 600})
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="Values in x were outside bounds.*", category=RuntimeWarning)
+            res = minimize(obj_fn, w0, method="SLSQP", bounds=bounds, constraints=cons, options={"ftol": 1e-12, "maxiter": 600})
         if res.success and (best is None or res.fun < best.fun):
             x = res.x
             if abs(float(x.sum()) - 1.0) <= 1e-5 and np.all(x >= w_min - 1e-5) and np.all(x <= w_max + 1e-5):
@@ -491,6 +495,14 @@ def compare_funds(
     return _clean_json({"funds": rows_out, "curves": curves, "correlation": corr_matrix, "horizon": int(horizon)})
 
 
+@app.middleware("http")
+async def _cache_control_middleware(request, call_next):
+    response = await call_next(request)
+    if request.method == "GET" and request.url.path.startswith("/api/") and response.status_code == 200:
+        response.headers.setdefault("Cache-Control", "public, max-age=60, s-maxage=3600, stale-while-revalidate=86400")
+    return response
+
+
 @app.post("/api/portfolio/optimize")
 def optimize_portfolio(req: PortfolioOptimizeRequest) -> dict[str, Any]:
     snap = _get_snapshot()
@@ -627,9 +639,15 @@ def optimize_portfolio(req: PortfolioOptimizeRequest) -> dict[str, Any]:
         "crash": ("Year-1 Crash (-25% stress + recovery)", 0.0, 1.25, 6, -0.045),
     }
 
-    def _run_sim(sc: str, n_paths: int = 2500) -> tuple[np.ndarray, dict[str, Any]]:
+    port_r_vec = r_mat @ w_opt
+    contribs = req.sip * ((1.0 + req.step_up) ** (np.arange(req.months) // 12))
+    inv_c = np.concatenate([[req.v0], req.v0 + np.cumsum(contribs)])
+    inv_tot = float(inv_c[-1])
+    defl = (1.0 + req.inflation) ** (req.months / 12.0)
+
+    def _run_sim(sc: str, n_paths: int = 2500, include_curves: bool = False) -> dict[str, Any]:
         rng = np.random.default_rng(42)
-        pr = r_mat[rng.integers(0, len(r_mat), size=(n_paths, req.months))] @ w_opt
+        pr = port_r_vec[rng.integers(0, len(port_r_vec), size=(n_paths, req.months))]
         _, d_shift, v_mult, c_m, c_shock = specs[sc]
         if sc != "base":
             mu_m = float(pr.mean())
@@ -637,15 +655,11 @@ def optimize_portfolio(req: PortfolioOptimizeRequest) -> dict[str, Any]:
             if c_m > 0:
                 pr[:, : min(c_m, pr.shape[1])] += c_shock
             pr = np.maximum(pr, -0.95)
-        contribs = req.sip * ((1.0 + req.step_up) ** (np.arange(req.months) // 12))
         paths = np.empty((n_paths, req.months + 1), dtype=float)
         paths[:, 0] = req.v0
         for t in range(req.months):
             paths[:, t + 1] = np.maximum(0.0, (paths[:, t] + contribs[t]) * (1.0 + pr[:, t]))
-        inv_c = np.concatenate([[req.v0], req.v0 + np.cumsum(contribs)])
-        inv_tot = float(inv_c[-1])
         term = paths[:, -1]
-        defl = (1.0 + req.inflation) ** (req.months / 12.0)
         peaks = np.maximum.accumulate(paths, axis=1)
         rel = np.where(peaks > 0.0, paths / np.where(peaks > 0.0, peaks, 1.0) - 1.0, 0.0)
         dd_p = np.min(rel, axis=1)
@@ -653,15 +667,23 @@ def optimize_portfolio(req: PortfolioOptimizeRequest) -> dict[str, Any]:
         q95 = float(np.percentile(loss, 95))
         tail = loss[loss >= q95]
         cvar = float(tail.mean()) if len(tail) else q95
-        res_s = {
-            "p5": np.percentile(paths, 5, axis=0),
-            "p25": np.percentile(paths, 25, axis=0),
-            "p50": np.percentile(paths, 50, axis=0),
-            "p75": np.percentile(paths, 75, axis=0),
-            "p95": np.percentile(paths, 95, axis=0),
+        if include_curves:
+            p5, p25, p50, p75, p95 = np.percentile(paths, (5, 25, 50, 75, 95), axis=0)
+            p5_end, p50_end, p95_end = float(p5[-1]), float(p50[-1]), float(p95[-1])
+        else:
+            p5 = p25 = p50 = p75 = p95 = None
+            p5_end, p50_end, p95_end = (float(x) for x in np.percentile(term, (5, 50, 95)))
+        return {
+            "p5": p5,
+            "p25": p25,
+            "p50": p50,
+            "p75": p75,
+            "p95": p95,
+            "p5_end": p5_end,
+            "p95_end": p95_end,
             "invested_curve": inv_c,
             "invested_total": inv_tot,
-            "terminal_median": float(np.median(term)),
+            "terminal_median": p50_end,
             "real_terminal_median": float(np.median(term / defl)),
             "prob_goal": float((term >= req.goal).mean()),
             "prob_real_goal": float(((term / defl) >= req.goal).mean()),
@@ -671,20 +693,19 @@ def optimize_portfolio(req: PortfolioOptimizeRequest) -> dict[str, Any]:
             "max_dd_median": float(np.median(dd_p)),
             "max_dd_p95": float(np.percentile(dd_p, 5)),
         }
-        return paths, res_s
 
-    _, main_sim = _run_sim(req.scenario, n_paths=2500)
+    main_sim = _run_sim(req.scenario, n_paths=2500, include_curves=True)
     scenarios_out = []
     for sc_key, (sc_lbl, *_r) in specs.items():
-        _, s_sum = _run_sim(sc_key, n_paths=1500)
+        s_sum = main_sim if sc_key == req.scenario else _run_sim(sc_key, n_paths=1500, include_curves=False)
         scenarios_out.append(
             {
                 "scenario": sc_key,
                 "label": sc_lbl,
                 "median": s_sum["terminal_median"],
                 "real_median": s_sum["real_terminal_median"],
-                "p5": float(s_sum["p5"][-1]),
-                "p95": float(s_sum["p95"][-1]),
+                "p5": s_sum["p5_end"],
+                "p95": s_sum["p95_end"],
                 "prob_goal": s_sum["prob_goal"],
                 "prob_loss": s_sum["prob_loss"],
                 "max_dd_p95": s_sum["max_dd_p95"],

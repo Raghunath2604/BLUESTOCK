@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import type { CurvePoint, FundCompareResponse, FundDriver, MacroSipPoint } from "../types";
 import { formatInr, shortenSchemeName } from "../api";
@@ -31,7 +31,89 @@ export function RebasedDualCurve({
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  if (!primary.length) {
+  const geometry = useMemo(() => {
+    if (!primary.length) return null;
+
+    const withDrawdown = (pts: CurvePoint[]) => {
+      let peak = -Infinity;
+      return pts.map((p) => {
+        const raw = p.nav ?? p.value;
+        if (raw > peak) peak = raw;
+        const dd = peak > 0 ? (raw / peak - 1) * 100 : 0;
+        return { ...p, dd };
+      });
+    };
+
+    const pEnriched = withDrawdown(primary);
+    const sEnriched = withDrawdown(secondary);
+
+    const getMetricVal = (pt: CurvePoint & { dd: number }) => {
+      if (mode === "nav") return pt.nav ?? pt.value;
+      if (mode === "lumpsum") return Math.round(100000 * (pt.value / 100));
+      if (mode === "drawdown") return Number(pt.dd.toFixed(2));
+      return pt.value;
+    };
+
+    const showSecondary = mode !== "nav" && sEnriched.length > 0;
+    const allVals = [
+      ...pEnriched.map(getMetricVal),
+      ...(showSecondary ? sEnriched.map(getMetricVal) : []),
+    ];
+    const minRaw = Math.min(...allVals);
+    const maxRaw = Math.max(...allVals);
+    const minVal = mode === "drawdown" ? minRaw * 1.08 - 0.5 : minRaw * 0.96;
+    const maxVal = mode === "drawdown" ? 0.5 : maxRaw * 1.03;
+    const span = Math.max(maxVal - minVal, 1e-4);
+
+    const toCoords = (pts: Array<CurvePoint & { dd: number }>) => {
+      const n = Math.max(pts.length - 1, 1);
+      return pts.map((p, idx) => {
+        const val = getMetricVal(p);
+        const x = padL + (idx / n) * (width - padL - padR);
+        const y = padT + (1 - (val - minVal) / span) * (height - padT - padB);
+        return { x, y, date: p.date, value: val, rebased: p.value, nav: p.nav ?? null };
+      });
+    };
+
+    const pCoords = toCoords(pEnriched);
+    const sCoords = showSecondary ? toCoords(sEnriched) : [];
+    const toPath = (coords: Array<{ x: number; y: number }>) =>
+      coords.map((c, idx) => `${idx === 0 ? "M" : "L"} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(" ");
+
+    const pPath = toPath(pCoords);
+    const sPath = toPath(sCoords);
+    const areaPath =
+      pCoords.length > 1
+        ? `${pPath} L ${pCoords[pCoords.length - 1].x.toFixed(1)} ${(height - padB).toFixed(1)} L ${pCoords[0].x.toFixed(1)} ${(height - padB).toFixed(1)} Z`
+        : "";
+
+    const fmtTick = (v: number) => {
+      if (mode === "lumpsum") {
+        if (maxRaw >= 150000) return `₹${(v / 1e5).toFixed(1)} L`;
+        return formatInr(v, true);
+      }
+      if (mode === "nav") return `₹${v >= 100 ? Math.round(v) : v.toFixed(1)}`;
+      if (mode === "drawdown") return `${v.toFixed(1)}%`;
+      return Math.round(v).toString();
+    };
+
+    const ticks = [0, 0.33, 0.67, 1].map((t) => {
+      const v = minVal + (1 - t) * span;
+      const y = padT + t * (height - padT - padB);
+      return { y, label: fmtTick(v) };
+    });
+
+    const dateMarks = [0, 0.25, 0.5, 0.75, 1].map((frac, idx, arr) => {
+      const pIdx = Math.min(primary.length - 1, Math.round(frac * Math.max(primary.length - 1, 0)));
+      const x = padL + frac * (width - padL - padR);
+      const anchor = idx === 0 ? ("start" as const) : idx === arr.length - 1 ? ("end" as const) : ("middle" as const);
+      return { x, label: primary[pIdx]?.date?.slice(0, 7) ?? "", anchor, key: `${idx}-${pIdx}` };
+    });
+
+    return { pCoords, sCoords, pPath, sPath, areaPath, ticks, dateMarks, showSecondary, fmtTick };
+  }, [primary, secondary, mode, height]);
+
+  if (!geometry) {
     return (
       <div
         style={{
@@ -51,81 +133,7 @@ export function RebasedDualCurve({
     );
   }
 
-  const withDrawdown = (pts: CurvePoint[]) => {
-    let peak = -Infinity;
-    return pts.map((p) => {
-      const raw = p.nav ?? p.value;
-      if (raw > peak) peak = raw;
-      const dd = peak > 0 ? ((raw / peak) - 1) * 100 : 0;
-      return { ...p, dd };
-    });
-  };
-
-  const pEnriched = withDrawdown(primary);
-  const sEnriched = withDrawdown(secondary);
-
-  const getMetricVal = (pt: CurvePoint & { dd: number }) => {
-    if (mode === "nav") return pt.nav ?? pt.value;
-    if (mode === "lumpsum") return Math.round(100000 * (pt.value / 100));
-    if (mode === "drawdown") return Number(pt.dd.toFixed(2));
-    return pt.value;
-  };
-
-  const showSecondary = mode !== "nav" && sEnriched.length > 0;
-  const allVals = [
-    ...pEnriched.map(getMetricVal),
-    ...(showSecondary ? sEnriched.map(getMetricVal) : []),
-  ];
-  const minRaw = Math.min(...allVals);
-  const maxRaw = Math.max(...allVals);
-  const minVal = mode === "drawdown" ? minRaw * 1.08 - 0.5 : minRaw * 0.96;
-  const maxVal = mode === "drawdown" ? 0.5 : maxRaw * 1.03;
-  const span = Math.max(maxVal - minVal, 1e-4);
-
-  const toCoords = (pts: Array<CurvePoint & { dd: number }>) => {
-    const n = Math.max(pts.length - 1, 1);
-    return pts.map((p, idx) => {
-      const val = getMetricVal(p);
-      const x = padL + (idx / n) * (width - padL - padR);
-      const y = padT + (1 - (val - minVal) / span) * (height - padT - padB);
-      return { x, y, date: p.date, value: val, rebased: p.value, nav: p.nav ?? null };
-    });
-  };
-
-  const pCoords = toCoords(pEnriched);
-  const sCoords = showSecondary ? toCoords(sEnriched) : [];
-  const toPath = (coords: Array<{ x: number; y: number }>) =>
-    coords.map((c, idx) => `${idx === 0 ? "M" : "L"} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(" ");
-
-  const pPath = toPath(pCoords);
-  const sPath = toPath(sCoords);
-  const areaPath =
-    pCoords.length > 1
-      ? `${pPath} L ${pCoords[pCoords.length - 1].x.toFixed(1)} ${(height - padB).toFixed(1)} L ${pCoords[0].x.toFixed(1)} ${(height - padB).toFixed(1)} Z`
-      : "";
-
-  const fmtTick = (v: number) => {
-    if (mode === "lumpsum") {
-      if (maxRaw >= 150000) return `₹${(v / 1e5).toFixed(1)} L`;
-      return formatInr(v, true);
-    }
-    if (mode === "nav") return `₹${v >= 100 ? Math.round(v) : v.toFixed(1)}`;
-    if (mode === "drawdown") return `${v.toFixed(1)}%`;
-    return Math.round(v).toString();
-  };
-
-  const ticks = [0, 0.33, 0.67, 1].map((t) => {
-    const v = minVal + (1 - t) * span;
-    const y = padT + t * (height - padT - padB);
-    return { y, label: fmtTick(v) };
-  });
-
-  const dateMarks = [0, 0.25, 0.5, 0.75, 1].map((frac, idx, arr) => {
-    const pIdx = Math.min(primary.length - 1, Math.round(frac * Math.max(primary.length - 1, 0)));
-    const x = padL + frac * (width - padL - padR);
-    const anchor = idx === 0 ? ("start" as const) : idx === arr.length - 1 ? ("end" as const) : ("middle" as const);
-    return { x, label: primary[pIdx]?.date?.slice(0, 7) ?? "", anchor, key: `${idx}-${pIdx}` };
-  });
+  const { pCoords, sCoords, pPath, sPath, areaPath, ticks, dateMarks, showSecondary, fmtTick } = geometry;
 
   const activeIndex = hoverIdx !== null && pCoords[hoverIdx] ? hoverIdx : pCoords.length - 1;
   const activePt = pCoords[activeIndex];
@@ -338,15 +346,61 @@ export function MultiFundCurveSvg({
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  const seriesList = funds
-    .map((f, idx) => ({
-      fund: f,
-      color: COMPARE_LINE_COLORS[idx % COMPARE_LINE_COLORS.length],
-      pts: curves[String(f.fund_id)] ?? [],
-    }))
-    .filter((s) => s.pts.length >= 2);
+  const chartData = useMemo(() => {
+    const seriesList = funds
+      .map((f, idx) => ({
+        fund: f,
+        color: COMPARE_LINE_COLORS[idx % COMPARE_LINE_COLORS.length],
+        pts: curves[String(f.fund_id)] ?? [],
+      }))
+      .filter((s) => s.pts.length >= 2);
 
-  if (!seriesList.length) {
+    if (!seriesList.length) return null;
+
+    const allVals = seriesList.flatMap((s) => s.pts.map((p) => p.value));
+    const minVal = Math.min(...allVals) * 0.96;
+    const maxVal = Math.max(...allVals) * 1.03;
+    const span = Math.max(maxVal - minVal, 1);
+
+    const toCoords = (pts: CurvePoint[]) => {
+      const n = Math.max(pts.length - 1, 1);
+      return pts.map((p, i) => ({
+        x: padL + (i / n) * (width - padL - padR),
+        y: padT + (1 - (p.value - minVal) / span) * (height - padT - padB),
+        date: p.date,
+        value: p.value,
+      }));
+    };
+
+    const buildPath = (coords: Array<{ x: number; y: number }>) =>
+      coords.map((c, i) => `${i === 0 ? "M" : "L"} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(" ");
+
+    const coordSeries = seriesList.map((s) => {
+      const coords = toCoords(s.pts);
+      return { ...s, coords, path: buildPath(coords) };
+    });
+
+    const basePts = seriesList[0].pts;
+    const dateMarks = [0, 0.33, 0.67, 1].map((frac, idx, arr) => {
+      const pIdx = Math.min(basePts.length - 1, Math.round(frac * Math.max(basePts.length - 1, 0)));
+      return {
+        key: `${idx}-${pIdx}`,
+        x: padL + frac * (width - padL - padR),
+        label: basePts[pIdx]?.date?.slice(0, 7) ?? "",
+        anchor: idx === 0 ? ("start" as const) : idx === arr.length - 1 ? ("end" as const) : ("middle" as const),
+      };
+    });
+
+    const yTicks = [0, 0.33, 0.67, 1].map((t) => ({
+      t,
+      val: minVal + (1 - t) * span,
+      y: padT + t * (height - padT - padB),
+    }));
+
+    return { coordSeries, basePts, dateMarks, yTicks };
+  }, [funds, curves]);
+
+  if (!chartData) {
     return (
       <div style={{ padding: 28, textAlign: "center", color: "var(--muted)", fontSize: 13 }}>
         Select 2–4 schemes to plot aligned cumulative trajectories.
@@ -354,26 +408,7 @@ export function MultiFundCurveSvg({
     );
   }
 
-  const allVals = seriesList.flatMap((s) => s.pts.map((p) => p.value));
-  const minVal = Math.min(...allVals) * 0.96;
-  const maxVal = Math.max(...allVals) * 1.03;
-  const span = Math.max(maxVal - minVal, 1);
-
-  const toCoords = (pts: CurvePoint[]) => {
-    const n = Math.max(pts.length - 1, 1);
-    return pts.map((p, i) => ({
-      x: padL + (i / n) * (width - padL - padR),
-      y: padT + (1 - (p.value - minVal) / span) * (height - padT - padB),
-      date: p.date,
-      value: p.value,
-    }));
-  };
-
-  const coordSeries = seriesList.map((s) => ({ ...s, coords: toCoords(s.pts) }));
-  const buildPath = (coords: Array<{ x: number; y: number }>) =>
-    coords.map((c, i) => `${i === 0 ? "M" : "L"} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(" ");
-
-  const basePts = seriesList[0].pts;
+  const { coordSeries, basePts, dateMarks, yTicks } = chartData;
   const activeIdx = hoverIdx !== null && basePts[hoverIdx] ? hoverIdx : basePts.length - 1;
   const activeDate = basePts[activeIdx]?.date ?? "";
   const activeX = coordSeries[0].coords[Math.min(activeIdx, coordSeries[0].coords.length - 1)]?.x ?? width - padR;
@@ -387,16 +422,6 @@ export function MultiFundCurveSvg({
     const ratio = Math.min(1, Math.max(0, (relX - padL) / plotW));
     setHoverIdx(Math.round(ratio * (basePts.length - 1)));
   };
-
-  const dateMarks = [0, 0.33, 0.67, 1].map((frac, idx, arr) => {
-    const pIdx = Math.min(basePts.length - 1, Math.round(frac * Math.max(basePts.length - 1, 0)));
-    return {
-      key: `${idx}-${pIdx}`,
-      x: padL + frac * (width - padL - padR),
-      label: basePts[pIdx]?.date?.slice(0, 7) ?? "",
-      anchor: idx === 0 ? ("start" as const) : idx === arr.length - 1 ? ("end" as const) : ("middle" as const),
-    };
-  });
 
   return (
     <div>
@@ -455,29 +480,25 @@ export function MultiFundCurveSvg({
         }}
         onTouchEnd={() => setHoverIdx(null)}
       >
-        {[0, 0.33, 0.67, 1].map((t) => {
-          const val = minVal + (1 - t) * span;
-          const y = padT + t * (height - padT - padB);
-          return (
-            <g key={t}>
-              <line x1={padL} x2={width - padR} y1={y} y2={y} stroke="#e2e8f0" strokeDasharray="3 4" />
-              <text
-                x={padL - 7}
-                y={y + 4}
-                textAnchor="end"
-                fontSize="10.5"
-                fill="#64748b"
-                fontFamily="JetBrains Mono, monospace"
-              >
-                {Math.round(val)}
-              </text>
-            </g>
-          );
-        })}
+        {yTicks.map(({ t, val, y }) => (
+          <g key={t}>
+            <line x1={padL} x2={width - padR} y1={y} y2={y} stroke="#e2e8f0" strokeDasharray="3 4" />
+            <text
+              x={padL - 7}
+              y={y + 4}
+              textAnchor="end"
+              fontSize="10.5"
+              fill="#64748b"
+              fontFamily="JetBrains Mono, monospace"
+            >
+              {Math.round(val)}
+            </text>
+          </g>
+        ))}
         {coordSeries.map((s) => (
           <path
             key={s.fund.fund_id}
-            d={buildPath(s.coords)}
+            d={s.path}
             fill="none"
             stroke={s.color}
             strokeWidth="2.4"
@@ -542,33 +563,58 @@ export function MonteCarloFanSvg({
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  if (!months.length || !p50.length) {
+  const fanGeometry = useMemo(() => {
+    if (!months.length || !p50.length) return null;
+
+    const all = [...p5, ...p95, ...invested];
+    const minVal = Math.min(...all, 0);
+    const maxVal = Math.max(...all, 1);
+    const span = Math.max(maxVal - minVal, 1);
+
+    const mapX = (i: number) =>
+      padL + (i / Math.max(months.length - 1, 1)) * (width - padL - padR);
+    const mapY = (v: number) =>
+      padT + (1 - (v - minVal) / span) * (height - padT - padB);
+
+    const linePath = (arr: number[]) =>
+      arr.map((v, i) => `${i === 0 ? "M" : "L"} ${mapX(i).toFixed(1)} ${mapY(v).toFixed(1)}`).join(" ");
+
+    const bandPath = (upper: number[], lower: number[]) => {
+      const top = upper.map((v, i) => `${i === 0 ? "M" : "L"} ${mapX(i).toFixed(1)} ${mapY(v).toFixed(1)}`);
+      const bot = [...lower]
+        .reverse()
+        .map((v, ri) => {
+          const idx = lower.length - 1 - ri;
+          return `L ${mapX(idx).toFixed(1)} ${mapY(v).toFixed(1)}`;
+        });
+      return `${top.join(" ")} ${bot.join(" ")} Z`;
+    };
+
+    const p50Path = linePath(p50);
+    return {
+      minVal,
+      span,
+      outerBand: bandPath(p95, p5),
+      innerBand: bandPath(p75, p25),
+      investedPath: linePath(invested),
+      p50Path,
+      p50Key: p50Path.slice(0, 24),
+      yTicks: [0.2, 0.6, 1].map((t) => ({
+        t,
+        val: minVal + (1 - t) * span,
+        y: padT + t * (height - padT - padB),
+      })),
+    };
+  }, [months, p5, p25, p50, p75, p95, invested, height]);
+
+  if (!fanGeometry) {
     return null;
   }
-
-  const all = [...p5, ...p95, ...invested];
-  const minVal = Math.min(...all, 0);
-  const maxVal = Math.max(...all, 1);
-  const span = Math.max(maxVal - minVal, 1);
 
   const mapX = (i: number) =>
     padL + (i / Math.max(months.length - 1, 1)) * (width - padL - padR);
   const mapY = (v: number) =>
-    padT + (1 - (v - minVal) / span) * (height - padT - padB);
-
-  const linePath = (arr: number[]) =>
-    arr.map((v, i) => `${i === 0 ? "M" : "L"} ${mapX(i).toFixed(1)} ${mapY(v).toFixed(1)}`).join(" ");
-
-  const bandPath = (upper: number[], lower: number[]) => {
-    const top = upper.map((v, i) => `${i === 0 ? "M" : "L"} ${mapX(i).toFixed(1)} ${mapY(v).toFixed(1)}`);
-    const bot = [...lower]
-      .reverse()
-      .map((v, ri) => {
-        const idx = lower.length - 1 - ri;
-        return `L ${mapX(idx).toFixed(1)} ${mapY(v).toFixed(1)}`;
-      });
-    return `${top.join(" ")} ${bot.join(" ")} Z`;
-  };
+    padT + (1 - (v - fanGeometry.minVal) / fanGeometry.span) * (height - padT - padB);
 
   const activeIdx = hoverIdx !== null && p50[hoverIdx] !== undefined ? hoverIdx : months.length - 1;
   const updateHover = (clientX: number) => {
@@ -618,31 +664,27 @@ export function MonteCarloFanSvg({
         }}
         onTouchEnd={() => setHoverIdx(null)}
       >
-        {[0.2, 0.6, 1].map((t) => {
-          const val = minVal + (1 - t) * span;
-          const y = padT + t * (height - padT - padB);
-          return (
-            <g key={t}>
-              <line x1={padL} x2={width - padR} y1={y} y2={y} stroke="#e2e8f0" strokeDasharray="3 3" />
-              <text
-                x={padL - 5}
-                y={y + 3}
-                textAnchor="end"
-                fontSize="9"
-                fill="#64748b"
-                fontFamily="JetBrains Mono, monospace"
-              >
-                {formatInr(val, true).replace("₹", "")}
-              </text>
-            </g>
-          );
-        })}
-        <path d={bandPath(p95, p5)} fill="rgba(59, 102, 245, 0.14)" />
-        <path d={bandPath(p75, p25)} fill="rgba(33, 71, 184, 0.25)" />
-        <path d={linePath(invested)} fill="none" stroke="#94a3b8" strokeWidth="1.5" strokeDasharray="3 3" />
+        {fanGeometry.yTicks.map(({ t, val, y }) => (
+          <g key={t}>
+            <line x1={padL} x2={width - padR} y1={y} y2={y} stroke="#e2e8f0" strokeDasharray="3 3" />
+            <text
+              x={padL - 5}
+              y={y + 3}
+              textAnchor="end"
+              fontSize="9"
+              fill="#64748b"
+              fontFamily="JetBrains Mono, monospace"
+            >
+              {formatInr(val, true).replace("₹", "")}
+            </text>
+          </g>
+        ))}
+        <path d={fanGeometry.outerBand} fill="rgba(59, 102, 245, 0.14)" />
+        <path d={fanGeometry.innerBand} fill="rgba(33, 71, 184, 0.25)" />
+        <path d={fanGeometry.investedPath} fill="none" stroke="#94a3b8" strokeWidth="1.5" strokeDasharray="3 3" />
         <motion.path
-          key={linePath(p50).slice(0, 24)}
-          d={linePath(p50)}
+          key={fanGeometry.p50Key}
+          d={fanGeometry.p50Path}
           fill="none"
           stroke="#0d826f"
           strokeWidth="2.4"

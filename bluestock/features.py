@@ -149,10 +149,12 @@ def build_features(
     # consistency_36m: causal share of trailing 36 month-ends with ret_12m > category median
     df = df.sort_values(["fund_id", "asof_date"]).reset_index(drop=True)
     cat_med = df.groupby(["asof_date", "category"])["ret_12m"].transform("median")
-    beat_flag = np.where(df["ret_12m"].notna() & cat_med.notna(), (df["ret_12m"] > cat_med).astype(float), np.nan)
-    df["_beat"] = beat_flag
+    df["_beat"] = np.where(df["ret_12m"].notna() & cat_med.notna(), (df["ret_12m"] > cat_med).astype(float), np.nan)
     df["consistency_36m"] = (
-        df.groupby("fund_id")["_beat"].transform(lambda s: s.rolling(36, min_periods=24).mean())
+        df.groupby("fund_id", sort=False)["_beat"]
+        .rolling(36, min_periods=24)
+        .mean()
+        .droplevel(0)
     )
     df = df.drop(columns=["_beat", "aum_cr", "launch_date"])
     return df.sort_values(["asof_date", "fund_id"]).reset_index(drop=True)

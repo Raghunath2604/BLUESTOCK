@@ -99,22 +99,22 @@ export function App() {
   // 2. Fetch selected fund deep-dive, dual curve, SIP XIRR, and Explainable AI drivers
   useEffect(() => {
     if (!selectedFundId) return;
-    let active = true;
+    const controller = new AbortController();
     setLoadingDetail(true);
 
-    fetchFundDetail(selectedFundId, horizon, chartMonths)
+    fetchFundDetail(selectedFundId, horizon, chartMonths, controller.signal)
       .then((res) => {
-        if (active) setFundDetail(res);
+        if (!controller.signal.aborted) setFundDetail(res);
       })
       .catch(() => {
-        // Non-fatal per-fund fetch error
+        // Ignore aborted or transient per-fund fetch error
       })
       .finally(() => {
-        if (active) setLoadingDetail(false);
+        if (!controller.signal.aborted) setLoadingDetail(false);
       });
 
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [selectedFundId, horizon, chartMonths]);
 
@@ -123,36 +123,42 @@ export function App() {
 
   useEffect(() => {
     if (portfolioIds.length < 2) return;
-    let active = true;
+    const controller = new AbortController();
     setLoadingPortfolio(true);
-
-    optimizePortfolio({
-      fund_ids: portfolioIds,
-      objective,
-      w_min: 0.05,
-      w_max: portfolioIds.length === 2 ? 0.85 : 0.45,
-      max_category_weight: portfolioIds.length <= 2 ? 1.0 : 0.65,
-      lookback_y: 3,
-      v0: 100000,
-      sip: monthlySip,
-      step_up: stepUp,
-      months: 60,
-      scenario,
-      inflation: 0.06,
-      goal,
-    })
-      .then((res) => {
-        if (active) setPortfolio(res);
-      })
-      .catch(() => {
-        // Ignore cancelled/stale error
-      })
-      .finally(() => {
-        if (active) setLoadingPortfolio(false);
-      });
+    const delay = portfolio === null ? 0 : 110;
+    const timer = window.setTimeout(() => {
+      optimizePortfolio(
+        {
+          fund_ids: portfolioIds,
+          objective,
+          w_min: 0.05,
+          w_max: portfolioIds.length === 2 ? 0.85 : 0.45,
+          max_category_weight: portfolioIds.length <= 2 ? 1.0 : 0.65,
+          lookback_y: 3,
+          v0: 100000,
+          sip: monthlySip,
+          step_up: stepUp,
+          months: 60,
+          scenario,
+          inflation: 0.06,
+          goal,
+        },
+        controller.signal
+      )
+        .then((res) => {
+          if (!controller.signal.aborted) setPortfolio(res);
+        })
+        .catch(() => {
+          // Ignore cancelled/stale error
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoadingPortfolio(false);
+        });
+    }, delay);
 
     return () => {
-      active = false;
+      window.clearTimeout(timer);
+      controller.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [portfolioIdsKey, objective, scenario, stepUp, monthlySip, goal]);

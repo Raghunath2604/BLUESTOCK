@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Calculator } from "lucide-react";
 import { formatInr, planSip } from "../api";
 import type { SipPlanResponse } from "../types";
@@ -13,35 +13,44 @@ export function SipPlannerSection() {
   const [goalTodayPower, setGoalTodayPower] = useState(true);
   const [plan, setPlan] = useState<SipPlanResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const hasLoadedRef = useRef(false);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    const delay = hasLoadedRef.current ? 140 : 0;
+    hasLoadedRef.current = true;
     setLoading(true);
-    planSip({
-      goal,
-      annual_return: annualReturn,
-      years,
-      step_up: stepUp,
-      v0: 100000,
-      inflation,
-      goal_in_today_money: goalTodayPower,
-    })
-      .then((res) => {
-        if (active) {
-          setPlan(res);
-        }
-      })
-      .catch(() => {
-        // Handled cleanly via existing state
-      })
-      .finally(() => {
-        if (active) {
-          setLoading(false);
-        }
-      });
+    const timer = window.setTimeout(() => {
+      planSip(
+        {
+          goal,
+          annual_return: annualReturn,
+          years,
+          step_up: stepUp,
+          v0: 100000,
+          inflation,
+          goal_in_today_money: goalTodayPower,
+        },
+        controller.signal
+      )
+        .then((res) => {
+          if (!controller.signal.aborted) {
+            setPlan(res);
+          }
+        })
+        .catch(() => {
+          // Handled cleanly via existing state
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) {
+            setLoading(false);
+          }
+        });
+    }, delay);
 
     return () => {
-      active = false;
+      window.clearTimeout(timer);
+      controller.abort();
     };
   }, [goal, years, annualReturn, stepUp, inflation, goalTodayPower]);
 

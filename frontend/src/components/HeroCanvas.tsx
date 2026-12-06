@@ -86,8 +86,12 @@ export function HeroCanvas() {
 
     let rafId = 0;
     const startTime = performance.now();
+    let inView = true;
+
+    const shouldAnimate = () => !reduceMotion && inView && !document.hidden;
 
     const renderFrame = (now: number) => {
+      rafId = 0;
       const t = (now - startTime) * 0.00055;
       if (!reduceMotion) {
         for (let i = 0; i < posAttr.count; i++) {
@@ -101,20 +105,43 @@ export function HeroCanvas() {
       camera.position.y += (2.2 - pointerY - camera.position.y) * 0.04;
       camera.lookAt(0, 0.2, 0);
       renderer?.render(scene, camera);
-      if (!reduceMotion) {
+      if (shouldAnimate()) {
         rafId = requestAnimationFrame(renderFrame);
       }
     };
 
+    const syncLoop = () => {
+      if (shouldAnimate()) {
+        if (!rafId) rafId = requestAnimationFrame(renderFrame);
+      } else if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
+    const viewObs = new IntersectionObserver(
+      (entries) => {
+        inView = entries[0]?.isIntersecting ?? true;
+        syncLoop();
+      },
+      { threshold: 0.02 }
+    );
+    viewObs.observe(container);
+
+    const onVisibilityChange = () => syncLoop();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
     if (reduceMotion) {
       renderFrame(startTime);
     } else {
-      rafId = requestAnimationFrame(renderFrame);
+      syncLoop();
     }
 
     return () => {
       cancelAnimationFrame(rafId);
       resizeObs.disconnect();
+      viewObs.disconnect();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("pointermove", onPointerMove);
       planeGeo.dispose();
       wireMat.dispose();
