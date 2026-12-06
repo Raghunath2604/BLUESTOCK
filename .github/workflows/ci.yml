@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   python-lint-and-test:
     name: Python Lint, Pipeline & Pytest
@@ -15,12 +19,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: pip
       - run: pip install --no-cache-dir -r requirements.txt pytest==9.2.0 ruff==0.17.6
       - run: ruff check .
       - run: PYTHONPATH=. python scripts/make_demo_db.py
       - run: PYTHONPATH=. python scripts/run_pipeline.py 36
-      - run: PYTHONPATH=. pytest -v
+      - run: pytest -v
 
   frontend-typecheck-and-build:
     name: Frontend TypeScript & Vite Build

@@ -30,7 +30,7 @@
 |---|---|
 | **Zero Look-Ahead Leakage** | Strict `H`-month embargoed walk-forward cross-validation (`12m`, `24m`, `36m`, `60m`) with point-in-time feature construction (`17` causal month-end signals) and untouched final holdout evaluation. |
 | **Q1–Q11 Ingestion Firewall** | Automatic quarantine and transactional rollback (`SQLite WAL`) enforcing date ordering, foreign-key integrity, zero/negative NAV rejection, `>20%` jump flags, Direct vs Regular plan tracking, and stale-fund monitoring. |
-| **Multi-Surface Architecture** | Single vectorized analytical engine (`bluestock/`) powering an editorial **React + Framer Motion + Three.js** web platform, a **Vercel Python Serverless** mirror, a **16-screen Streamlit** terminal, and **ReportLab A4 PDF** briefings. |
+| **Multi-Surface Architecture** | Single vectorized analytical engine (`bluestock/`) powering a **React 18 + TypeScript + Three.js** web platform (with WebGL viewport pause, memoized SVG scrubbing & debounced abortable requests), an edge-cached **Vercel Python Serverless** mirror, a **16-screen Streamlit** terminal, and **ReportLab A4 PDF** briefings. |
 | **Grounded AI Copilot** | Dual-mode research assistant (`bluestock/copilot.py`) separating **Historical Facts**, **Model Signals**, and **Scenario Assumptions** across fund comparisons (`Direct` / `Regular` aware), category cohorts, Crash stress simulations, and closed-form SIP math — optionally enhanced with Google Gemini Flash. |
 
 ---
@@ -83,7 +83,7 @@ source .venv/bin/activate                 # Windows PowerShell: .venv\Scripts\Ac
 pip install -r requirements.txt
 
 cp .env.example .env                      # Optional: add server-side GEMINI_API_KEY inside .env
-export PYTHONPATH=.                       # Windows PowerShell: $env:PYTHONPATH="."
+export PYTHONPATH=.                       # Windows PowerShell: $env:PYTHONPATH="." (optional with pyproject.toml)
 ```
 
 ### 2. Ingest Live Public Data & Train Models
@@ -128,7 +128,7 @@ flowchart LR
 <summary><strong>Repository Structure Breakdown</strong></summary>
 
 ```text
-bluestock-project/
+BLUESTOCK/
 ├── bluestock/                  # Core quantitative analytics, ingestion, ML, optimization & FastAPI package
 │   ├── api.py                  # FastAPI bridge serving live analytics endpoints & zero-stale SPA
 │   ├── copilot.py              # Plan-aware metric-grounded AI router + bounded-latency Gemini Flash synthesizer
@@ -145,26 +145,28 @@ bluestock-project/
 │   └── pipeline.py             # Shared batch orchestration decoupled from CLI and UI
 ├── frontend/                   # Vite + React 18 + TypeScript + Framer Motion + Three.js application
 │   └── src/
-│       ├── components/         # HeroCanvas, HeroSection, LaptopExplorerSection, FundComparisonSection,
-│       │                       # ExplainableBentoSection, OptimizerAndMobileSection, SipPlannerSection,
-│       │                       # UpdatedFramesGallery, ResponsiveAiDrawer, SvgCharts, Navbar, DisclosuresFooter
+│       ├── components/         # HeroCanvas (intersection-paused WebGL), HeroSection, LaptopExplorerSection,
+│       │                       # FundComparisonSection, ExplainableBentoSection, OptimizerAndMobileSection,
+│       │                       # SipPlannerSection, UpdatedFramesGallery, ResponsiveAiDrawer, SvgCharts
 │       ├── styles/sections.css # Multi-breakpoint CSS grid, hardware frames & responsive drawer
-│       ├── api.ts & types.ts   # Typed FastAPI client & Indian number/percentage formatters
+│       ├── api.ts & types.ts   # Typed AbortSignal-aware FastAPI client & Indian number/pct formatters
 │       └── App.tsx
 ├── api/                        # Slim Vercel serverless runtime (mirrors local FastAPI responses)
-│   ├── index.py                # FastAPI entrypoint using precomputed gzipped market snapshot
+│   ├── index.py                # FastAPI entrypoint with edge Cache-Control & vectorized Monte Carlo
 │   ├── requirements.txt        # Minimal cloud dependencies (fastapi, pydantic, numpy, scipy)
 │   └── snapshot.json.gz        # Compressed analytics, curves & daily NAV snapshot (~1.06 MB)
 ├── app/                        # 16-screen Streamlit analytics workstation + decoupled state.py layer
-├── scripts/                    # fetch_real_data.py, run_pipeline.py, nightly_job.py,
-│                               # export_vercel_snapshot.py, ingest_csv.py, make_demo_db.py
+├── scripts/                    # fetch_real_data.py, run_pipeline.py, nightly_job.py, ingest_csv.py,
+│                               # export_vercel_snapshot.py, generate_documentation_pdf.py, make_demo_db.py
 ├── tests/                      # 37 automated unit, security, API, serverless, PDF & Streamlit tests
-├── docs/                       # ARCHITECTURE_AND_METHODOLOGY.md, Project PDF & verified PNG screenshots
-├── .github/                    # CI workflows (Python + Frontend build), PR & Issue templates
-├── vercel.json & .vercelignore
+├── docs/                       # ARCHITECTURE_AND_METHODOLOGY.md, Bluestock_Project_Documentation.pdf, screenshots/
+├── .github/                    # GitHub Actions CI workflow (ci.yml), PR template & Issue templates
+├── pyproject.toml              # Project metadata, Ruff lint rules & Pytest configuration
+├── vercel.json & .vercelignore # Hybrid static CDN + Python serverless routing config
 ├── Dockerfile & docker-compose.yml
-├── LICENSE & CONTRIBUTING.md
-└── .github/workflows/ci.yml
+├── .env.example & config.yaml
+├── CONTRIBUTING.md, SECURITY.md & LICENSE
+└── pyproject.toml
 ```
 
 </details>
@@ -187,16 +189,19 @@ Both the local FastAPI backend (`bluestock/api.py`) and serverless Vercel backen
 | `/api/ai/ask` | `POST` | Plan-aware intent-routed quantitative answer across fund compare, cohorts, crash stress & SIP math + optional Gemini synthesis |
 
 <details>
-<summary><strong>Sample AI &amp; Optimizer Requests</strong></summary>
+<summary><strong>Sample Live Cloud &amp; Local API Requests</strong></summary>
 
 ```bash
+# Inspect live Vercel Edge-cached rankings (or use http://127.0.0.1:8000 locally)
+curl -s "https://bluestock-analytics.vercel.app/api/overview?horizon=24"
+
 # Query Bluestock AI cleanly against live market telemetry
-curl -X POST http://127.0.0.1:8000/api/ai/ask \
+curl -X POST https://bluestock-analytics.vercel.app/api/ai/ask \
   -H "Content-Type: application/json" \
   -d '{"question": "Compare Parag Parikh Flexi Cap vs HDFC Flexi Cap", "horizon": 36}'
 
 # Solve constrained Risk Parity portfolio & 5Y Crash stress test
-curl -X POST http://127.0.0.1:8000/api/portfolio/optimize \
+curl -X POST https://bluestock-analytics.vercel.app/api/portfolio/optimize \
   -H "Content-Type: application/json" \
   -d '{"fund_ids": [50, 155, 1, 88], "objective": "risk_parity", "scenario": "crash", "step_up": 0.1}'
 ```
@@ -242,10 +247,11 @@ curl -X POST http://127.0.0.1:8000/api/portfolio/optimize \
 python scripts/export_vercel_snapshot.py
 
 # 2. Deploy frontend + Python serverless /api/* endpoints to Vercel
-npx vercel --prod
+vercel deploy --prod --yes
 ```
 
-Add `GEMINI_API_KEY` inside **Vercel Project Settings → Environment Variables** (`Production` & `Preview`) to activate live Gemini synthesis in cloud deployments; without it, Bluestock AI automatically runs in grounded `bluestock-quant` fallback mode.
+- **Performance Engineering:** `GET /api/*` routes emit `Cache-Control: public, max-age=60, s-maxage=3600, stale-while-revalidate=86400` (`x-vercel-cache: HIT` on repeat CDN reads); vectorised feature rolling, single-pass Monte Carlo percentile sweeps, lazy-loaded Three.js (`115.8 kB` gzip) paused offscreen, `useMemo`-cached SVG curves, and debounced `AbortController` requests keep interactive latency sub-second across cloud and desktop.
+- **Gemini Cloud Integration:** Add `GEMINI_API_KEY` inside **Vercel Project Settings → Environment Variables** (`Production` & `Preview`) to activate live Gemini synthesis in cloud deployments; without it, Bluestock AI automatically runs in grounded `bluestock-quant` fallback mode.
 
 ---
 
@@ -253,7 +259,7 @@ Add `GEMINI_API_KEY` inside **Vercel Project Settings → Environment Variables*
 
 ```bash
 ruff check .
-PYTHONPATH=. pytest -v
+pytest -v
 cd frontend && npm run build
 ```
 
@@ -268,4 +274,4 @@ cd frontend && npm run build
 - Block-bootstrap Monte Carlo resamples overlapping monthly return vectors under explicit regime adjustments (`Base`, `Bull`, `Bear`, `Crash`) rather than macro forecasts.
 - Portfolios remain long-only (`2–8` funds); predictive probabilities summarize historical cross-sectional statistical tendencies and never constitute financial advice.
 
-Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and our technical reference in [docs/ARCHITECTURE_AND_METHODOLOGY.md](docs/ARCHITECTURE_AND_METHODOLOGY.md) · [docs/Bluestock_Project_Documentation.pdf](docs/Bluestock_Project_Documentation.pdf). Released under the [MIT License](LICENSE).
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), and our technical reference in [docs/ARCHITECTURE_AND_METHODOLOGY.md](docs/ARCHITECTURE_AND_METHODOLOGY.md) · [docs/Bluestock_Project_Documentation.pdf](docs/Bluestock_Project_Documentation.pdf). Released under the [MIT License](LICENSE).

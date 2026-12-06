@@ -1,0 +1,17 @@
+[project]
+name = "bluestock"
+version = "2.0.0"
+description = "Indian mutual fund predictive analytics, walk-forward evaluation, constrained portfolio optimization, and Monte Carlo stress simulation platform."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.12"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+exclude = [".venv", "frontend/node_modules", "data", "models", "mlruns", "logs"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"

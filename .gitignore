@@ -37,7 +37,6 @@ Thumbs.db
 frontend/node_modules/
 frontend/dist/
 *.tsbuildinfo
-.vercel/
 
-.vercel
-.env*
+# Local Vercel project metadata & CLI cache
+.vercel/
