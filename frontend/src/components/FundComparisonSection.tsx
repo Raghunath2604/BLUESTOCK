@@ -9,6 +9,7 @@ interface FundComparisonSectionProps {
   compareIds: number[];
   onCompareIdsChange: (ids: number[]) => void;
   horizon: number;
+  onInspectFund?: (fundId: number) => void;
 }
 
 const LINE_COLORS = ["#2147b8", "#0d826f", "#7c3aed", "#d97706"];
@@ -24,6 +25,7 @@ export function FundComparisonSection({
   compareIds,
   onCompareIdsChange,
   horizon,
+  onInspectFund,
 }: FundComparisonSectionProps) {
   const [data, setData] = useState<FundCompareResponse | null>(null);
   const [compareMonths, setCompareMonths] = useState<number>(36);
@@ -147,7 +149,7 @@ export function FundComparisonSection({
                 style={{ width: "min(270px, 100%)", maxWidth: "100%", minWidth: 0, fontSize: 12.5, padding: "7px 10px" }}
               >
                 <option value="">+ Add scheme ({compareIds.length}/4)</option>
-                {availableToAdd.slice(0, 60).map((f) => (
+                {availableToAdd.map((f) => (
                   <option key={f.fund_id} value={f.fund_id}>
                     #{f.rank ?? "—"} {shortenSchemeName(f.scheme_name, 26)} [{f.plan || "Direct"}] ({f.category})
                   </option>
@@ -208,20 +210,30 @@ export function FundComparisonSection({
                 {(data?.funds ?? []).map((row, idx) => (
                   <tr key={row.fund_id}>
                     <td style={{ fontWeight: 600 }}>
-                      <span
-                        style={{
-                          display: "inline-block",
-                          width: 8,
-                          height: 8,
-                          borderRadius: 99,
-                          background: LINE_COLORS[idx % LINE_COLORS.length],
-                          marginRight: 7,
-                        }}
-                      />
-                      {shortenSchemeName(row.scheme_name, 28)}{" "}
-                      <span style={{ fontSize: 10.5, color: row.plan === "Direct" ? "var(--gain)" : "var(--muted)" }}>
-                        ({row.plan || "Direct"})
-                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onInspectFund?.(row.fund_id)}
+                        className="bs-inline-link-btn"
+                        title="Open scheme inside Fund Explorer"
+                      >
+                        <span
+                          style={{
+                            display: "inline-block",
+                            width: 8,
+                            height: 8,
+                            borderRadius: 99,
+                            background: LINE_COLORS[idx % LINE_COLORS.length],
+                            marginRight: 7,
+                            flexShrink: 0,
+                          }}
+                        />
+                        <span>
+                          {shortenSchemeName(row.scheme_name, 28)}{" "}
+                          <span style={{ fontSize: 10.5, color: row.plan === "Direct" ? "var(--gain)" : "var(--muted)" }}>
+                            ({row.plan || "Direct"})
+                          </span>
+                        </span>
+                      </button>
                     </td>
                     <td>{row.category}</td>
                     <td className="font-mono-num">

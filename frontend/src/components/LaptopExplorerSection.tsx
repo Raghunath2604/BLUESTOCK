@@ -136,7 +136,7 @@ export function LaptopExplorerSection({
             </span>
           </h2>
           <p className="bs-section-lead">
-            Inspect all {funds.length} AMFI Growth schemes (Direct &amp; Regular plans) in SQLite,
+            Inspect all {funds.length} AMFI Growth schemes (Direct &amp; Regular plans),
             scrub across real historical dates and Rupee NAVs from 6 months to MAX inception history,
             and audit realized SIP XIRRs.
           </p>

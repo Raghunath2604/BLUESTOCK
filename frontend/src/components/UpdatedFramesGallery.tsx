@@ -363,7 +363,7 @@ export function UpdatedFramesGallery({
           </h2>
           <p className="bs-section-lead">
             Explore the complete 16-frame Bluestock platform board — every card displays live
-            metrics computed from SQLite &amp; AMFI feeds. Click any screen to inspect it or jump straight in.
+            metrics computed from live API &amp; AMFI feeds. Click any screen to inspect it or jump straight in.
           </p>
         </div>
 
@@ -577,7 +577,7 @@ export function UpdatedFramesGallery({
 
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
                   <span style={{ fontSize: 12, color: "var(--muted)" }}>
-                    Powered by live SQLite &amp; AMFI telemetry.
+                    Powered by live Bluestock API &amp; AMFI telemetry.
                   </span>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <a

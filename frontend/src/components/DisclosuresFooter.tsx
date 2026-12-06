@@ -115,7 +115,7 @@ export function DisclosuresFooter({
           <div>
             <strong style={{ color: "#e2e8f0" }}>Historical Facts:</strong> Trailing CAGR,
             realized drawdown, volatility, beta, and historical SIP XIRR computed over
-            contiguously aligned SQLite NAV observations (latest NAV:{" "}
+            contiguously aligned daily AMFI NAV observations (latest NAV:{" "}
             <span className="font-mono-num">{maxNavDate ?? "live"}</span>).
           </div>
           <div>

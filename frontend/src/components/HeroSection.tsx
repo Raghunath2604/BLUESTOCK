@@ -14,6 +14,7 @@ interface HeroSectionProps {
   onHorizonChange: (h: number) => void;
   loadingOverview: boolean;
   onAskAi: (question?: string) => void;
+  onSelectFund: (fundId: number) => void;
 }
 
 const HORIZONS = [12, 24, 36, 60];
@@ -24,6 +25,7 @@ export function HeroSection({
   onHorizonChange,
   loadingOverview,
   onAskAi,
+  onSelectFund,
 }: HeroSectionProps) {
   const [quickPrompt, setQuickPrompt] = useState("");
   const modelMeta = overview?.models?.[String(horizon)];
@@ -65,7 +67,7 @@ export function HeroSection({
           transition={{ duration: 0.6, delay: 0.12 }}
         >
           Bluestock connects verified daily AMFI NAV histories, walk-forward ML probabilities,
-          explainable drivers, and 2,500-path block-bootstrap stress tests — live from SQLite.
+          explainable drivers, and 2,500-path block-bootstrap stress tests — live via FastAPI &amp; Serverless API.
         </motion.p>
 
         <motion.div
@@ -257,7 +259,20 @@ export function HeroSection({
                   </thead>
                   <tbody key={horizon}>
                     {topPicks.map((f) => (
-                      <tr key={`${horizon}-${f.fund_id}`}>
+                      <tr
+                        key={`${horizon}-${f.fund_id}`}
+                        className="bs-clickable-row"
+                        tabIndex={0}
+                        role="button"
+                        aria-label={`Inspect ${f.scheme_name} in live Explorer`}
+                        onClick={() => onSelectFund(f.fund_id)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            onSelectFund(f.fund_id);
+                          }
+                        }}
+                      >
                         <td className="font-mono-num" style={{ fontWeight: 700, color: "var(--cobalt)" }}>
                           {f.rank ?? "—"}
                         </td>

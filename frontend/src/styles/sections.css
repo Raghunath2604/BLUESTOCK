@@ -846,3 +846,32 @@
     font-size: 12px;
   }
 }
+
+.bs-clickable-row {
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+
+.bs-clickable-row:hover,
+.bs-clickable-row:focus-visible {
+  background: #f2f6ff;
+  outline: none;
+}
+
+.bs-inline-link-btn {
+  display: inline-flex;
+  align-items: center;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bs-inline-link-btn:hover {
+  color: var(--cobalt);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

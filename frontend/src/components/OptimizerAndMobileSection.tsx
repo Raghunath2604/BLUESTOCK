@@ -21,6 +21,7 @@ interface OptimizerAndMobileSectionProps {
   portfolio: PortfolioOptimizeResponse | null;
   loadingPortfolio: boolean;
   onAskAiPortfolio: () => void;
+  onInspectFund?: (fundId: number) => void;
 }
 
 const OBJECTIVES = [
@@ -54,6 +55,7 @@ export function OptimizerAndMobileSection({
   portfolio,
   loadingPortfolio,
   onAskAiPortfolio,
+  onInspectFund,
 }: OptimizerAndMobileSectionProps) {
   const sug = portfolio?.metrics.suggested;
   const rp = portfolio?.metrics.risk_parity;
@@ -146,7 +148,7 @@ export function OptimizerAndMobileSection({
                   style={{ width: "min(235px, 100%)", maxWidth: "100%", minWidth: 0, fontSize: 12, padding: "6px 10px" }}
                 >
                   <option value="">+ Add scheme to mix</option>
-                  {availableToAdd.slice(0, 50).map((f) => (
+                  {availableToAdd.map((f) => (
                     <option key={f.fund_id} value={f.fund_id}>
                       #{f.rank ?? "—"} {shortenSchemeName(f.scheme_name, 24)} [{f.plan || "Direct"}] ({f.category})
                     </option>
@@ -363,12 +365,18 @@ export function OptimizerAndMobileSection({
                         marginBottom: 4,
                       }}
                     >
-                      <span style={{ fontWeight: 600 }}>
+                      <button
+                        type="button"
+                        onClick={() => onInspectFund?.(alloc.fund_id)}
+                        className="bs-inline-link-btn"
+                        style={{ fontWeight: 600 }}
+                        title="Open scheme inside Fund Explorer"
+                      >
                         {shortenSchemeName(alloc.scheme_name, 30)}{" "}
                         <span style={{ color: "var(--muted)", fontWeight: 400 }}>
                           ({alloc.plan ? `${alloc.plan} · ` : ""}{alloc.category})
                         </span>
-                      </span>
+                      </button>
                       <span className="font-mono-num">
                         <strong>{formatPct(alloc.weight, 1)}</strong> wt ·{" "}
                         <span style={{ color: "var(--muted)" }}>{formatPct(alloc.risk_share, 1)} risk</span>

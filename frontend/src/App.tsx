@@ -204,6 +204,14 @@ export function App() {
     });
   };
 
+  const handleInspectFund = (fid: number) => {
+    setSelectedFundId(fid);
+    const el = document.getElementById("explorer");
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
+
   const selectedFund =
     funds.find((f) => f.fund_id === selectedFundId) ?? overview?.top_picks?.[0] ?? null;
 
@@ -272,6 +280,7 @@ export function App() {
             onHorizonChange={setHorizon}
             loadingOverview={loadingOverview}
             onAskAi={handleAskAi}
+            onSelectFund={handleInspectFund}
           />
 
           <LaptopExplorerSection
@@ -293,6 +302,7 @@ export function App() {
             compareIds={compareIds}
             onCompareIdsChange={setCompareIds}
             horizon={horizon}
+            onInspectFund={handleInspectFund}
           />
 
           <ExplainableBentoSection
@@ -319,6 +329,7 @@ export function App() {
             portfolio={portfolio}
             loadingPortfolio={loadingPortfolio}
             onAskAiPortfolio={() => handleAskAi("How does my active portfolio perform under Crash stress and diversification checks?")}
+            onInspectFund={handleInspectFund}
           />
 
           <SipPlannerSection />
