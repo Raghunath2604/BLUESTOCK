@@ -9,10 +9,10 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-Analytics%20API-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![React 18 + TypeScript](https://img.shields.io/badge/React%2018-TypeScript%20%2B%20Three.js-2147B8?style=flat-square&logo=react&logoColor=white)](https://react.dev/)
 [![Streamlit Terminal](https://img.shields.io/badge/Streamlit-16--Screen%20Terminal-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)](https://streamlit.io/)
-[![Vercel Ready](https://img.shields.io/badge/Deploy-Vercel%20Serverless-071129?style=flat-square&logo=vercel&logoColor=white)](vercel.json)
+[![Live App](https://img.shields.io/badge/Live%20Demo-bluestock--analytics.vercel.app-071129?style=flat-square&logo=vercel&logoColor=white)](https://bluestock-analytics.vercel.app)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0D826F?style=flat-square)](LICENSE)
 
-[Quick Start](#quick-start) · [Product Tour](#product-tour) · [Architecture](#architecture) · [REST API](#rest-api) · [Benchmarks](#empirical-data--walk-forward-results) · [Deploy to Vercel](#deploy-to-vercel) · [Contributing](CONTRIBUTING.md)
+[Live App](https://bluestock-analytics.vercel.app) · [Quick Start](#quick-start) · [Product Tour](#product-tour) · [Architecture](#architecture) · [REST API](#rest-api) · [Benchmarks](#empirical-data--walk-forward-results) · [Documentation PDF](docs/Bluestock_Project_Documentation.pdf) · [Contributing](CONTRIBUTING.md)
 
 <br />
 
@@ -234,6 +234,8 @@ curl -X POST http://127.0.0.1:8000/api/portfolio/optimize \
 | `GEMINI_API_KEY` | *(unset)* | Optional server-side Google Gemini Flash key for live AI prose synthesis (keep in gitignored `.env` locally or Vercel Env Vars in cloud; leave `.env.example` blank) |
 
 ### Serverless Production Deploy (`vercel.json`)
+
+**Live Production Deployment:** [`https://bluestock-analytics.vercel.app`](https://bluestock-analytics.vercel.app)
 
 ```bash
 # 1. Regenerate compressed market, daily NAV & curve snapshot from local SQLite
