@@ -1,0 +1,7 @@
+# Prevent Git from applying CRLF/LF normalization or text diffs to binary assets
+*.pdf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
