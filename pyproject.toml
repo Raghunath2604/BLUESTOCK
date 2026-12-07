@@ -1,10 +1,20 @@
 [project]
 name = "bluestock"
-version = "2.0.0"
+version = "2.1.0"
 description = "Indian mutual fund predictive analytics, walk-forward evaluation, constrained portfolio optimization, and Monte Carlo stress simulation platform."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.12"
+
+[project.urls]
+Homepage = "https://bluestock-analytics.vercel.app"
+Repository = "https://github.com/Raghunath2604/BLUESTOCK"
+Documentation = "https://github.com/Raghunath2604/BLUESTOCK/blob/main/docs/Bluestock_Project_Documentation.pdf"
+Issues = "https://github.com/Raghunath2604/BLUESTOCK/issues"
+
+[project.optional-dependencies]
+dev = ["pytest>=9.0", "ruff>=0.17"]
+docs = ["matplotlib>=3.9", "pillow>=11.0"]
 
 [tool.ruff]
 target-version = "py312"
