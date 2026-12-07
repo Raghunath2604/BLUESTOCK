@@ -12,7 +12,7 @@
 [![Live App](https://img.shields.io/badge/Live%20Demo-bluestock--analytics.vercel.app-071129?style=flat-square&logo=vercel&logoColor=white)](https://bluestock-analytics.vercel.app)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0D826F?style=flat-square)](LICENSE)
 
-[Live App](https://bluestock-analytics.vercel.app) · [Quick Start](#quick-start) · [Product Tour](#product-tour) · [Architecture](#architecture) · [REST API](#rest-api) · [Benchmarks](#empirical-data--walk-forward-results) · [Documentation PDF](docs/Bluestock_Project_Documentation.pdf) · [Contributing](CONTRIBUTING.md)
+[Live App](https://bluestock-analytics.vercel.app) · [Quick Start](#quick-start) · [Product Tour](#product-tour) · [UI/UX & Monograph](#uiux-design-board--technical-monograph) · [Architecture](#architecture) · [REST API](#rest-api) · [Benchmarks](#empirical-data--walk-forward-results) · [Contributing](CONTRIBUTING.md)
 
 <br />
 
@@ -67,6 +67,53 @@
     </td>
   </tr>
 </table>
+
+<details>
+<summary><strong>Additional Interactive Views: Peer Comparator, Step-Up SIP Solver, Explainable Bento &amp; 16-Frame Gallery</strong></summary>
+
+<br />
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/peer_comparator.png" alt="Peer Comparator with Normalized Return Curves and Correlation Matrix" width="100%" /><br />
+      <strong>Peer Comparator (<code>#compare</code>)</strong> — Aligned normalized Growth curves, return/volatility ratios, and pairwise correlation matrix across Direct &amp; Regular schemes.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/sip_planner.png" alt="Inflation-Adjusted Step-Up SIP Goal Solver" width="100%" /><br />
+      <strong>Inflation-Adjusted SIP Solver (<code>#sip</code>)</strong> — Reverse-engineers monthly annuity-due contributions and 10% step-up schedules in nominal &amp; real purchasing power.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/clear_math_bento.png" alt="Explainable AI Drivers, 6-Model Audit & AMFI Macro SIP Bento" width="100%" /><br />
+      <strong>Explainable Math Bento (<code>#explain</code>)</strong> — Permutation importance drivers, 6-model walk-forward comparison table, Q1–Q11 audit strip, and AMFI macro SIP inflows.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/frames_gallery.png" alt="Interactive 16-Frame Streamlit Gallery" width="100%" /><br />
+      <strong>16-Screen Live Gallery (<code>#frames</code>)</strong> — Interactive card grid with category tabs, zoom modal inspection, and direct query-parameter deep-links into the Streamlit terminal.
+    </td>
+  </tr>
+</table>
+
+</details>
+
+---
+
+## UI/UX Design Board & Technical Monograph
+
+| Resource | Specification | Link |
+|---|---|---|
+| **IEEE Technical Monograph (v2.1)** | `48` pages · `35` indexed figures · `26` tables · Full PRS, PRD, TRD, ER diagram, app/user flows, equations, schema & empirical audit | [`docs/Bluestock_Project_Documentation.pdf`](docs/Bluestock_Project_Documentation.pdf) |
+| **Complete 24-Screen Composite PNG** | Single `3796×4163` high-resolution board capturing all `8` React + Three.js web frames and all `16` Streamlit workstation screens | [`docs/Bluestock_UI_Frames.png`](docs/Bluestock_UI_Frames.png) |
+| **Engineering & Operations Manual** | Concise architectural boundaries, 17 causal features, optimizer math, scenarios & verification guide | [`docs/ARCHITECTURE_AND_METHODOLOGY.md`](docs/ARCHITECTURE_AND_METHODOLOGY.md) |
+
+<details>
+<summary><strong>Preview Complete 24-Screen UI/UX Composite Board (<code>3796×4163</code> PNG)</strong></summary>
+
+<br />
+<img src="docs/Bluestock_UI_Frames.png" alt="Bluestock Complete 24-Screen Institutional UI/UX Board (8 React Web Frames + 16 Streamlit Terminals)" width="100%" />
+
+</details>
 
 ---
 
@@ -154,19 +201,20 @@ BLUESTOCK/
 ├── api/                        # Slim Vercel serverless runtime (mirrors local FastAPI responses)
 │   ├── index.py                # FastAPI entrypoint with edge Cache-Control & vectorized Monte Carlo
 │   ├── requirements.txt        # Minimal cloud dependencies (fastapi, pydantic, numpy, scipy)
-│   └── snapshot.json.gz        # Compressed analytics, curves & daily NAV snapshot (~1.06 MB)
-├── app/                        # 16-screen Streamlit analytics workstation + decoupled state.py layer
+│   └── snapshot.json.gz        # Compressed analytics, curves & daily NAV snapshot (~1.04 MiB)
+├── app/                        # 16-screen Streamlit analytics workstation + decoupled state.py + ?page= routing
 ├── scripts/                    # fetch_real_data.py, run_pipeline.py, nightly_job.py, ingest_csv.py,
-│                               # export_vercel_snapshot.py, generate_documentation_pdf.py, make_demo_db.py
+│                               # export_vercel_snapshot.py, generate_documentation_pdf.py, _doc_assets.py, make_demo_db.py
 ├── tests/                      # 37 automated unit, security, API, serverless, PDF & Streamlit tests
-├── docs/                       # ARCHITECTURE_AND_METHODOLOGY.md, Bluestock_Project_Documentation.pdf, screenshots/
-├── .github/                    # GitHub Actions CI workflow (ci.yml), PR template & Issue templates
-├── pyproject.toml              # Project metadata, Ruff lint rules & Pytest configuration
+├── docs/                       # ARCHITECTURE_AND_METHODOLOGY.md, Bluestock_Project_Documentation.pdf (48p IEEE),
+│                               # Bluestock_UI_Frames.png (24 screens) & screenshots/ (Web + 16 Streamlit frames)
+├── .github/                    # workflows/ci.yml, PULL_REQUEST_TEMPLATE.md & ISSUE_TEMPLATE/ (with config.yml)
+├── pyproject.toml              # Project metadata (v2.1.0), optional dev/docs deps, Ruff & Pytest configuration
+├── .gitattributes              # Binary rules protecting PDF & PNG assets from CRLF normalization
 ├── vercel.json & .vercelignore # Hybrid static CDN + Python serverless routing config
 ├── Dockerfile & docker-compose.yml
 ├── .env.example & config.yaml
-├── CONTRIBUTING.md, SECURITY.md & LICENSE
-└── pyproject.toml
+└── CONTRIBUTING.md, SECURITY.md & LICENSE
 ```
 
 </details>
@@ -213,7 +261,7 @@ curl -X POST https://bluestock-analytics.vercel.app/api/portfolio/optimize \
 ## Empirical Data & Walk-Forward Results
 
 - **Real Public Indian Dataset (`data/bluestock.db`):** `166` active AMFI Growth schemes (`56` Direct Plans + `110` Regular Plans across `10` SEBI equity/hybrid categories; `100%` active), `654,683` historical daily AMFI NAVs (`2006-04-02` to `2026-12-04`), `16,716` NSE TRI benchmark rows (`NIFTY 50`, `NIFTY 100`, `NIFTY 500`, `NIFTY NEXT 50`, `NIFTY MIDCAP 150`), and `127` official AMFI monthly SIP inflow disclosures (`2016-04` to `2026-10`). Zero synthetic investor transactions are seeded.
-- **Measured Out-of-Sample Walk-Forward Evaluation (Anti-Leakage Nested Tuning + Embargo $H$):**
+- **Measured Out-of-Sample Walk-Forward Evaluation (Anti-Leakage Nested Tuning + Embargo `H`):**
 
 | Horizon | Evaluated Family *(Ref / Champion)* | Balanced Acc | ROC-AUC | PR-AUC | F1 | Top-Decile Prec | Holdout AUC | Usefulness Verdict |
 |---|---|---|---|---|---|---|---|---|
@@ -250,7 +298,7 @@ python scripts/export_vercel_snapshot.py
 vercel deploy --prod --yes
 ```
 
-- **Performance Engineering:** `GET /api/*` routes emit `Cache-Control: public, max-age=60, s-maxage=3600, stale-while-revalidate=86400` (`x-vercel-cache: HIT` on repeat CDN reads); vectorised feature rolling, single-pass Monte Carlo percentile sweeps, lazy-loaded Three.js (`115.8 kB` gzip) paused offscreen, `useMemo`-cached SVG curves, and debounced `AbortController` requests keep interactive latency sub-second across cloud and desktop.
+- **Performance Engineering:** `GET /api/*` routes emit `Cache-Control: public, max-age=60, s-maxage=3600, stale-while-revalidate=86400` (`x-vercel-cache: HIT` on repeat CDN reads); vectorized feature rolling, single-pass Monte Carlo percentile sweeps, lazy-loaded Three.js (`115.8 kB` gzip) paused offscreen, `useMemo`-cached SVG curves, and debounced `AbortController` requests keep interactive latency sub-second across cloud and desktop.
 - **Gemini Cloud Integration:** Add `GEMINI_API_KEY` inside **Vercel Project Settings → Environment Variables** (`Production` & `Preview`) to activate live Gemini synthesis in cloud deployments; without it, Bluestock AI automatically runs in grounded `bluestock-quant` fallback mode.
 
 ---
@@ -258,6 +306,7 @@ vercel deploy --prod --yes
 ## Testing & Verification
 
 ```bash
+pip install pytest ruff          # Once in virtual environment (also available via `pip install -e ".[dev]"`)
 ruff check .
 pytest -v
 cd frontend && npm run build
@@ -265,6 +314,7 @@ cd frontend && npm run build
 
 - **Automated Test Suite (`37 tests` across 7 modules):** Covers anti-leakage feature engineering, embargo integrity, calendar-exact return/risk formulas, Q1–Q11 audit & rollback safety (including active scheme reactivation recovery), HTTP retry guards, RF/HistGB + MLflow evaluation, constrained Markowitz/Risk Parity/category caps, Monte Carlo step-up/scenario/inflation math, ReportLab A4 PDF export, FastAPI & Vercel serverless parity, AI copilot intent routing & Gemini mocking, empty-DB clean installs, and full 16-screen Streamlit execution.
 - **GitHub Actions CI (`.github/workflows/ci.yml`):** Automatically runs `python-lint-and-test` (`ruff check .`, synthetic bootstrap & pipeline, `pytest -v`) and `frontend-typecheck-and-build` (`npm ci && npm run build`) on every push and pull request.
+- **Reproducing the 48-Page PDF Monograph:** Install optional doc tooling (`pip install matplotlib pillow` or `pip install -e ".[docs]"`) and run `python scripts/generate_documentation_pdf.py`.
 
 ---
 
