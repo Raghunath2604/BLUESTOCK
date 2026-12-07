@@ -114,6 +114,13 @@ def main() -> None:
     state.init_session_state(cfg, cfg.db_path, mver)
     status = state.get_pipeline_status(cfg.db_path, ver)
 
+    qp_page = st.query_params.get("page")
+    if isinstance(qp_page, list):
+        qp_page = qp_page[0] if qp_page else None
+    if qp_page and st.session_state.get("_last_qp_page") != qp_page:
+        st.session_state["_last_qp_page"] = qp_page
+        st.session_state["active_page"] = qp_page
+
     raw_page = st.session_state.get("active_page", "Executive Dashboard")
     active_page = state.PAGE_ALIASES.get(raw_page, raw_page)
     if active_page not in VIEW_REGISTRY:
