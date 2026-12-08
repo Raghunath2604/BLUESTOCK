@@ -12,7 +12,7 @@
 [![Live App](https://img.shields.io/badge/Live%20Demo-bluestock--analytics.vercel.app-071129?style=flat-square&logo=vercel&logoColor=white)](https://bluestock-analytics.vercel.app)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0D826F?style=flat-square)](LICENSE)
 
-[Live App](https://bluestock-analytics.vercel.app) · [Quick Start](#quick-start) · [Product Tour](#product-tour) · [UI/UX & Monograph](#uiux-design-board--technical-monograph) · [Architecture](#architecture) · [REST API](#rest-api) · [Benchmarks](#empirical-data--walk-forward-results) · [Contributing](CONTRIBUTING.md)
+[Live App](https://bluestock-analytics.vercel.app) · [Quick Start](#quick-start) · [Walkthrough Video](#product-tour) · [UI/UX & Monograph](#uiux-design-board--technical-monograph) · [Architecture](#architecture) · [REST API](#rest-api) · [Benchmarks](#empirical-data--walk-forward-results) · [Contributing](CONTRIBUTING.md)
 
 <br />
 
@@ -36,6 +36,12 @@
 ---
 
 ## Product Tour
+
+### End-to-End 1080p Walkthrough Video (3m 34s · Indian English Narration)
+
+[![Watch Bluestock 1080p Walkthrough Video](docs/screenshots/walkthrough_thumb.png)](docs/Bluestock_Walkthrough.mp4)
+
+> **Direct Video File:** [`docs/Bluestock_Walkthrough.mp4`](docs/Bluestock_Walkthrough.mp4) (`1920×1080`, `30 fps`, `H.264/AAC`, `8.37 MiB`) — Narrated tour covering the Three.js Hero, Live AMFI Workstation, Peer Comparator, Walk-Forward ML Audit, SLSQP + 2,500-Path Crash Stress Cone, Step-Up SIP Solver, Bluestock AI Copilot, and 16-Screen Streamlit Terminal.
 
 <table>
   <tr>
@@ -103,6 +109,7 @@
 
 | Resource | Specification | Link |
 |---|---|---|
+| **1080p Walkthrough Video (Indian English)** | `3m 34s` narrated full-stack product walkthrough (`H.264/AAC`, subtitled, `8.37 MiB`) | [`docs/Bluestock_Walkthrough.mp4`](docs/Bluestock_Walkthrough.mp4) |
 | **IEEE Technical Monograph (v2.1)** | `48` pages · `35` indexed figures · `26` tables · Full PRS, PRD, TRD, ER diagram, app/user flows, equations, schema & empirical audit | [`docs/Bluestock_Project_Documentation.pdf`](docs/Bluestock_Project_Documentation.pdf) |
 | **Complete 24-Screen Composite PNG** | Single `3796×4163` high-resolution board capturing all `8` React + Three.js web frames and all `16` Streamlit workstation screens | [`docs/Bluestock_UI_Frames.png`](docs/Bluestock_UI_Frames.png) |
 | **Engineering & Operations Manual** | Concise architectural boundaries, 17 causal features, optimizer math, scenarios & verification guide | [`docs/ARCHITECTURE_AND_METHODOLOGY.md`](docs/ARCHITECTURE_AND_METHODOLOGY.md) |
@@ -207,10 +214,10 @@ BLUESTOCK/
 │                               # export_vercel_snapshot.py, generate_documentation_pdf.py, _doc_assets.py, make_demo_db.py
 ├── tests/                      # 37 automated unit, security, API, serverless, PDF & Streamlit tests
 ├── docs/                       # ARCHITECTURE_AND_METHODOLOGY.md, Bluestock_Project_Documentation.pdf (48p IEEE),
-│                               # Bluestock_UI_Frames.png (24 screens) & screenshots/ (Web + 16 Streamlit frames)
+│                               # Bluestock_UI_Frames.png (24 screens), Bluestock_Walkthrough.mp4 (1080p) & screenshots/
 ├── .github/                    # workflows/ci.yml, PULL_REQUEST_TEMPLATE.md & ISSUE_TEMPLATE/ (with config.yml)
 ├── pyproject.toml              # Project metadata (v2.1.0), optional dev/docs deps, Ruff & Pytest configuration
-├── .gitattributes              # Binary rules protecting PDF & PNG assets from CRLF normalization
+├── .gitattributes              # Binary rules protecting PDF, PNG & MP4 assets from CRLF normalization
 ├── vercel.json & .vercelignore # Hybrid static CDN + Python serverless routing config
 ├── Dockerfile & docker-compose.yml
 ├── .env.example & config.yaml
