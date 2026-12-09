@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bluestock v2.1 — 1080p End-to-End Walkthrough Video</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232147B8'/%3E%3Cpath d='M8 21L13 15L18 18L24 10' stroke='white' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --navy: #071129;
+      --cobalt: #2147b8;
+      --ink: #f8fafc;
+      --muted: #94a3b8;
+      --card: rgba(15, 29, 64, 0.72);
+      --border: rgba(148, 163, 184, 0.22);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      background: radial-gradient(circle at 20% 0%, #102a68 0%, var(--navy) 62%, #040917 100%);
+      color: var(--ink);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      padding: 28px 20px 48px;
+    }
+    .wrap {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: #fff;
+      font-weight: 700;
+      font-size: 18px;
+    }
+    .badge {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(33, 71, 184, 0.35);
+      border: 1px solid rgba(147, 197, 253, 0.45);
+      color: #bfdbfe;
+    }
+    .actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 15px;
+      border-radius: 10px;
+      font-size: 13.5px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.06);
+      color: #e2e8f0;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .btn:hover { background: rgba(255, 255, 255, 0.12); border-color: rgba(147, 197, 253, 0.55); }
+    .btn-primary { background: var(--cobalt); border-color: #3b63db; color: #fff; }
+    .btn-primary:hover { background: #1c3d9e; }
+    .player-shell {
+      border-radius: 18px;
+      overflow: hidden;
+      background: #020617;
+      border: 1px solid rgba(147, 197, 253, 0.25);
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.55);
+    }
+    video {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      display: block;
+      background: #020617;
+    }
+    .meta-head h1 {
+      font-size: clamp(22px, 3vw, 32px);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin-bottom: 6px;
+    }
+    .meta-head p {
+      color: #cbd5e1;
+      font-size: 15px;
+      line-height: 1.55;
+    }
+    .chapters {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 12px;
+    }
+    .ch-btn {
+      text-align: left;
+      padding: 13px 15px;
+      border-radius: 13px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--ink);
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .ch-btn:hover, .ch-btn.active {
+      border-color: #60a5fa;
+      background: rgba(33, 71, 184, 0.28);
+    }
+    .ch-time {
+      font-family: Consolas, monospace;
+      font-size: 12px;
+      color: #93c5fd;
+      margin-bottom: 4px;
+    }
+    .ch-title { font-size: 14px; font-weight: 600; line-height: 1.35; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <a class="brand" href="/">
+        <svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="7" fill="#2147B8" />
+          <path d="M8 21L13 15L18 18L24 10" stroke="white" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span>Bluestock Walkthrough</span>
+        <span class="badge">1080p · 3m 34s · en-IN</span>
+      </a>
+      <div class="actions">
+        <a class="btn" href="/demo/bluestock_walkthrough.mp4" download="Bluestock_Walkthrough_1080p.mp4">Download MP4 (8.4 MiB)</a>
+        <a class="btn" href="https://github.com/Raghunath2604/BLUESTOCK" target="_blank" rel="noreferrer">GitHub Repo</a>
+        <a class="btn btn-primary" href="/">Open Live App</a>
+      </div>
+    </div>
+
+    <div class="meta-head">
+      <h1>Bluestock v2.1 — End-to-End Platform Walkthrough</h1>
+      <p>Live walkthrough across 166 AMFI Growth schemes, 654,683 daily NAVs, embargoed walk-forward ML, Ledoit-Wolf SLSQP &amp; Crash Monte Carlo simulation, Step-Up SIP solver, Bluestock AI Copilot, and the 16-screen Streamlit terminal.</p>
+    </div>
+
+    <div class="player-shell">
+      <video id="vid" controls playsinline preload="metadata" poster="/demo/poster.png">
+        <source src="/demo/bluestock_walkthrough.mp4" type="video/mp4" />
+        Your browser does not support HTML5 video. You can <a href="/demo/bluestock_walkthrough.mp4">download the MP4 directly</a>.
+      </video>
+    </div>
+
+    <div class="chapters" id="chapters">
+      <button class="ch-btn active" type="button" data-time="0">
+        <div class="ch-time">00:00</div>
+        <div class="ch-title">1. Three.js Hero &amp; Real AMFI Dataset Scope</div>
+      </button>
+      <button class="ch-btn" type="button" data-time="39">
+        <div class="ch-time">00:39</div>
+        <div class="ch-title">2. Live AMFI Fund Workstation &amp; Peer Comparator</div>
+      </button>
+      <button class="ch-btn" type="button" data-time="79">
+        <div class="ch-time">01:19</div>
+        <div class="ch-title">3. Zero Look-Ahead Walk-Forward ML &amp; Q1–Q11 Gate</div>
+      </button>
+      <button class="ch-btn" type="button" data-time="119">
+        <div class="ch-time">01:59</div>
+        <div class="ch-title">4. SLSQP Optimizer, Crash Stress Cone &amp; Step-Up SIP</div>
+      </button>
+      <button class="ch-btn" type="button" data-time="158">
+        <div class="ch-time">02:38</div>
+        <div class="ch-title">5. Bluestock AI Copilot &amp; 16-Screen Streamlit Terminal</div>
+      </button>
+      <button class="ch-btn" type="button" data-time="189">
+        <div class="ch-time">03:09</div>
+        <div class="ch-title">6. Architecture, 37 CI Checks &amp; 48-Page IEEE Monograph</div>
+      </button>
+    </div>
+  </div>
+
+  <script>
+    const vid = document.getElementById("vid");
+    const btns = Array.from(document.querySelectorAll(".ch-btn"));
+    btns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const t = Number(btn.dataset.time || 0);
+        vid.currentTime = t;
+        vid.play().catch(() => {});
+      });
+    });
+    vid.addEventListener("timeupdate", () => {
+      const t = vid.currentTime;
+      let active = btns[0];
+      for (const b of btns) {
+        if (t >= Number(b.dataset.time || 0)) active = b;
+      }
+      btns.forEach((b) => b.classList.toggle("active", b === active));
+    });
+  </script>
+</body>
+</html>

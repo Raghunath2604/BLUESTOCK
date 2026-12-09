@@ -842,6 +842,16 @@ def create_app() -> FastAPI:
         assets_dir = dist_dir / "assets"
         if assets_dir.is_dir():
             api.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend-assets")
+        demo_dir = dist_dir / "demo"
+        if demo_dir.is_dir():
+            api.mount("/demo", StaticFiles(directory=str(demo_dir)), name="frontend-demo")
+
+        @api.get("/demo.html")
+        def demo_page():
+            target = dist_dir / "demo.html"
+            if not target.is_file():
+                raise HTTPException(status_code=404, detail="Demo video page not built")
+            return FileResponse(str(target))
 
         @api.get("/")
         def spa_index():
